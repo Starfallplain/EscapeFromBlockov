@@ -24,6 +24,7 @@
 
     "health.escapefromblockov.hud.title": "健康",
     "health.escapefromblockov.hud.no_status": "无异常",
+    "health.escapefromblockov.hud.more_status": "另有 %s 项",
     "health.escapefromblockov.body_part.head": "头部",
     "health.escapefromblockov.body_part.thorax": "胸部",
     "health.escapefromblockov.body_part.stomach": "胃部",

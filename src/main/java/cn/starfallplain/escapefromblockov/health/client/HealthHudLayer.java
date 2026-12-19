@@ -4,26 +4,34 @@ import cn.starfallplain.escapefromblockov.health.BodyPart;
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
 import cn.starfallplain.escapefromblockov.health.PlayerHealth;
 import cn.starfallplain.escapefromblockov.health.StatusType;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 
 /**
- * 左上角人体部位健康面板：
- * 7 个部位按人体轮廓排布，部位自身的颜色表示该部位剩余血量比例（绿/黄绿/橙/红/灰）。
- * 右侧状态栏列出当前出血、骨折与疼痛状态。
+ * 健康面板渲染：
+ * <ul>
+ *   <li>背包外（HUD）：只显示按人体轮廓排列的 7 个部位色块，颜色代表该部位血量比例。</li>
+ *   <li>背包内（物品栏左侧）：显示详细面板，包含标题、总血量、各部位名称与具体剩余血量、以及损伤状态列表。</li>
+ * </ul>
  */
 public final class HealthHudLayer {
-    private static final int MARGIN_X = 8;
-    private static final int MARGIN_Y = 8;
+    private static final int MARGIN = 8;
     private static final int PADDING = 4;
     private static final int HEADER_HEIGHT = 14;
     private static final int PART_GAP = 2;
+    private static final int STATUS_GAP = 4;
+    private static final int STATUS_LINE_HEIGHT = 10;
+    private static final int MAX_STATUS_LINES = 10;
 
+    // 人体轮廓尺寸
     private static final int HEAD_W = 24;
     private static final int HEAD_H = 24;
     private static final int TORSO_W = 44;
@@ -36,10 +44,15 @@ public final class HealthHudLayer {
 
     private static final int FIGURE_WIDTH = ARM_W + PART_GAP + TORSO_W + PART_GAP + ARM_W;
     private static final int FIGURE_HEIGHT = HEAD_H + PART_GAP + TORSO_H + PART_GAP + STOMACH_H + PART_GAP + LEG_H;
-    private static final int STATUS_COL_WIDTH = 78;
-    private static final int COLUMN_GAP = 6;
-    private static final int PANEL_WIDTH = PADDING + FIGURE_WIDTH + COLUMN_GAP + STATUS_COL_WIDTH + PADDING;
-    private static final int PANEL_HEIGHT = PADDING + HEADER_HEIGHT + FIGURE_HEIGHT + PADDING;
+
+    // 背包外极简 HUD：只有人体轮廓
+    private static final int MINIMAL_WIDTH = FIGURE_WIDTH + PADDING * 2;
+    private static final int MINIMAL_HEIGHT = FIGURE_HEIGHT + PADDING * 2;
+
+    // 背包左侧详细面板：纵向布局，底部为损伤状态列表
+    private static final int DETAIL_CONTENT_WIDTH = 100;
+    private static final int DETAIL_PANEL_WIDTH = DETAIL_CONTENT_WIDTH + PADDING * 2;
+    private static final int DETAIL_PANEL_GAP = 6;
 
     private static final int COLOR_PANEL_BG = 0x99000000;
     private static final int COLOR_DIVIDER = 0x55FFFFFF;
@@ -61,10 +74,13 @@ public final class HealthHudLayer {
 
     private HealthHudLayer() {}
 
+    /**
+     * 背包外的极简 HUD：只画颜色和部位，不显示任何文字、数值或损伤信息。
+     */
     public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (player == null || minecraft.options.hideGui || player.isSpectator()) {
+        if (player == null || minecraft.options.hideGui || minecraft.screen != null || player.isSpectator()) {
             return;
         }
         if (!HealthClientState.isHudVisible()) {
@@ -72,71 +88,76 @@ public final class HealthHudLayer {
         }
 
         PlayerHealth health = player.getData(HealthAttachments.PLAYER_HEALTH.get());
+        int x = MARGIN;
+        int y = MARGIN;
+        graphics.fill(x, y, x + MINIMAL_WIDTH, y + MINIMAL_HEIGHT, COLOR_PANEL_BG);
+        drawFigure(graphics, minecraft.font, health, x + PADDING, y + PADDING, false);
+    }
+
+    /**
+     * 背包（生存物品栏 / 创造物品栏）左侧的详细面板。
+     * 调用时 GuiGraphics 的坐标原点已经平移到物品栏左上角，因此面板使用相对坐标绘制在物品栏左侧。
+     */
+    public static void renderInventoryPanel(GuiGraphics graphics, AbstractContainerScreen<?> screen) {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (player == null || minecraft.options.hideGui || player.isSpectator()) {
+            return;
+        }
+
+        PlayerHealth health = player.getData(HealthAttachments.PLAYER_HEALTH.get());
         Font font = minecraft.font;
 
-        int x = MARGIN_X;
-        int y = MARGIN_Y;
-        graphics.fill(x, y, x + PANEL_WIDTH, y + PANEL_HEIGHT, COLOR_PANEL_BG);
+        int guiLeft = screen.getGuiLeft();
+        int guiTop = screen.getGuiTop();
+        // 正常情况下放在物品栏左侧；屏幕过窄时贴到屏幕左边缘，尽量不遮挡物品栏
+        int panelX = Math.max(2 - guiLeft, -(DETAIL_PANEL_WIDTH + DETAIL_PANEL_GAP));
+        int panelY = 0;
+
+        int baseHeight = PADDING + HEADER_HEIGHT + FIGURE_HEIGHT + PADDING;
+        int availableHeight = screen.height - guiTop - 2;
+        int maxStatusLines = Math.max(0, Math.min(MAX_STATUS_LINES,
+                (availableHeight - baseHeight - STATUS_GAP) / STATUS_LINE_HEIGHT));
+        List<StatusLine> statusLines = buildStatusLines(health, maxStatusLines);
+        int panelHeight = baseHeight + (statusLines.isEmpty() ? 0 : STATUS_GAP + statusLines.size() * STATUS_LINE_HEIGHT);
+
+        graphics.fill(panelX, panelY, panelX + DETAIL_PANEL_WIDTH, panelY + panelHeight, COLOR_PANEL_BG);
 
         // 标题与总血量
         Component title = Component.translatable("health.escapefromblockov.hud.title");
-        graphics.drawString(font, title, x + PADDING, y + PADDING, COLOR_TEXT, true);
+        graphics.drawString(font, title, panelX + PADDING, panelY + PADDING, COLOR_TEXT, true);
         String totalText = String.format(Locale.ROOT, "%.0f / %.0f", health.getTotalHp(), health.getTotalMaxHp());
-        graphics.drawString(font, totalText, x + PANEL_WIDTH - PADDING - font.width(totalText), y + PADDING, COLOR_HP_TEXT, true);
-        int dividerY = y + PADDING + 11;
-        graphics.fill(x + PADDING, dividerY, x + PANEL_WIDTH - PADDING, dividerY + 1, COLOR_DIVIDER);
+        graphics.drawString(font, totalText, panelX + DETAIL_PANEL_WIDTH - PADDING - font.width(totalText),
+                panelY + PADDING, COLOR_HP_TEXT, true);
+        int dividerY = panelY + PADDING + 11;
+        graphics.fill(panelX + PADDING, dividerY, panelX + DETAIL_PANEL_WIDTH - PADDING, dividerY + 1, COLOR_DIVIDER);
 
-        int figureX = x + PADDING;
-        int figureY = y + PADDING + HEADER_HEIGHT;
+        // 人体部位轮廓：颜色表示血量比例，同时显示部位名称与具体剩余血量
+        int figureX = panelX + (DETAIL_PANEL_WIDTH - FIGURE_WIDTH) / 2;
+        int figureY = panelY + PADDING + HEADER_HEIGHT;
+        drawFigure(graphics, font, health, figureX, figureY, true);
 
-        // 人体部位轮廓：颜色即血量
-        for (BodyPart part : BodyPart.all()) {
-            drawPart(graphics, font, health, part, figureX, figureY);
-        }
-
-        // 右侧状态栏
-        int statusX = figureX + FIGURE_WIDTH + COLUMN_GAP;
-        int statusY = figureY;
-        boolean anyStatus = false;
-        for (BodyPart part : BodyPart.all()) {
-            boolean light = health.hasStatus(part, StatusType.LIGHT_BLEEDING);
-            boolean heavy = health.hasStatus(part, StatusType.HEAVY_BLEEDING);
-            boolean fracture = health.hasStatus(part, StatusType.FRACTURE);
-            if (!light && !heavy && !fracture) {
-                continue;
+        // 损伤状态列表
+        int statusY = figureY + FIGURE_HEIGHT + STATUS_GAP;
+        for (StatusLine line : statusLines) {
+            int cursorX = panelX + PADDING;
+            if (line.prefix() != null) {
+                graphics.drawString(font, line.prefix(), cursorX, statusY, COLOR_TEXT, true);
+                cursorX += font.width(line.prefix()) + 3;
             }
-            anyStatus = true;
-            Component partName = Component.translatable(part.getShortTranslationKey());
-            graphics.drawString(font, partName, statusX, statusY, COLOR_TEXT, true);
-            int cursorX = statusX + font.width(partName) + 3;
-            if (light) {
-                Component marker = Component.translatable(StatusType.LIGHT_BLEEDING.getShortTranslationKey());
-                graphics.drawString(font, marker, cursorX, statusY, COLOR_LIGHT_BLEED, true);
-                cursorX += font.width(marker) + 2;
-            }
-            if (heavy) {
-                Component marker = Component.translatable(StatusType.HEAVY_BLEEDING.getShortTranslationKey());
-                graphics.drawString(font, marker, cursorX, statusY, COLOR_HEAVY_BLEED, true);
-                cursorX += font.width(marker) + 2;
-            }
-            if (fracture) {
-                Component marker = Component.translatable(StatusType.FRACTURE.getShortTranslationKey());
-                graphics.drawString(font, marker, cursorX, statusY, COLOR_FRACTURE, true);
-            }
-            statusY += 10;
-        }
-        if (health.isInPain() && statusY <= figureY + FIGURE_HEIGHT - 10) {
-            anyStatus = true;
-            Component pain = Component.translatable("health.escapefromblockov.status.pain");
-            graphics.drawString(font, pain, statusX, statusY, COLOR_PAIN, true);
-        }
-        if (!anyStatus) {
-            Component noStatus = Component.translatable("health.escapefromblockov.hud.no_status");
-            graphics.drawString(font, noStatus, statusX, figureY + 2, COLOR_TEXT_DIM, true);
+            graphics.drawString(font, line.text(), cursorX, statusY, line.color(), true);
+            statusY += STATUS_LINE_HEIGHT;
         }
     }
 
-    private static void drawPart(GuiGraphics graphics, Font font, PlayerHealth health, BodyPart part, int figureX, int figureY) {
+    private static void drawFigure(GuiGraphics graphics, Font font, PlayerHealth health, int figureX, int figureY, boolean detailed) {
+        for (BodyPart part : BodyPart.all()) {
+            drawPart(graphics, font, health, part, figureX, figureY, detailed);
+        }
+    }
+
+    private static void drawPart(GuiGraphics graphics, Font font, PlayerHealth health, BodyPart part,
+                                 int figureX, int figureY, boolean detailed) {
         int[] rect = partRect(part, figureX, figureY);
         int rx = rect[0];
         int ry = rect[1];
@@ -149,13 +170,17 @@ public final class HealthHudLayer {
         // 1 像素深色描边 + 部位颜色填充
         graphics.fill(rx - 1, ry - 1, rx + rw + 1, ry + rh + 1, COLOR_PART_OUTLINE);
         graphics.fill(rx, ry, rx + rw, ry + rh, healthColor(ratio, blackedOut));
+        if (!detailed) {
+            return;
+        }
 
         Component label = Component.translatable(part.getShortTranslationKey());
         String hpText = blackedOut ? "0" : String.valueOf((int) Math.ceil(health.getHp(part)));
         int startY = ry + Math.max(2, (rh - 19) / 2);
         int centerX = rx + rw / 2;
         graphics.drawString(font, label, centerX - font.width(label) / 2, startY, blackedOut ? COLOR_TEXT_DIM : COLOR_TEXT, true);
-        graphics.drawString(font, hpText, centerX - font.width(hpText) / 2, startY + 10, blackedOut ? COLOR_TEXT_DIM : COLOR_HP_TEXT, true);
+        graphics.drawString(font, hpText, centerX - font.width(hpText) / 2, startY + 10,
+                blackedOut ? COLOR_TEXT_DIM : COLOR_HP_TEXT, true);
     }
 
     private static int[] partRect(BodyPart part, int figureX, int figureY) {
@@ -174,6 +199,44 @@ public final class HealthHudLayer {
         };
     }
 
+    private static List<StatusLine> buildStatusLines(PlayerHealth health, int maxLines) {
+        List<StatusLine> all = new ArrayList<>();
+        for (BodyPart part : BodyPart.all()) {
+            Component partLabel = Component.translatable(part.getShortTranslationKey());
+            if (health.hasStatus(part, StatusType.LIGHT_BLEEDING)) {
+                all.add(new StatusLine(partLabel,
+                        Component.translatable(StatusType.LIGHT_BLEEDING.getTranslationKey()), COLOR_LIGHT_BLEED));
+            }
+            if (health.hasStatus(part, StatusType.HEAVY_BLEEDING)) {
+                all.add(new StatusLine(partLabel,
+                        Component.translatable(StatusType.HEAVY_BLEEDING.getTranslationKey()), COLOR_HEAVY_BLEED));
+            }
+            if (health.hasStatus(part, StatusType.FRACTURE)) {
+                all.add(new StatusLine(partLabel,
+                        Component.translatable(StatusType.FRACTURE.getTranslationKey()), COLOR_FRACTURE));
+            }
+        }
+        if (health.isInPain()) {
+            all.add(new StatusLine(null, Component.translatable("health.escapefromblockov.status.pain"), COLOR_PAIN));
+        }
+        if (maxLines <= 0) {
+            return List.of();
+        }
+        if (all.isEmpty()) {
+            return List.of(new StatusLine(null, Component.translatable("health.escapefromblockov.hud.no_status"), COLOR_TEXT_DIM));
+        }
+        if (all.size() <= maxLines) {
+            return all;
+        }
+        List<StatusLine> truncated = new ArrayList<>(maxLines);
+        for (int i = 0; i < maxLines - 1; i++) {
+            truncated.add(all.get(i));
+        }
+        int hidden = all.size() - (maxLines - 1);
+        truncated.add(new StatusLine(null, Component.translatable("health.escapefromblockov.hud.more_status", hidden), COLOR_TEXT_DIM));
+        return truncated;
+    }
+
     private static int healthColor(float ratio, boolean blackedOut) {
         if (blackedOut || ratio <= 0.0F) {
             return COLOR_HP_DEAD;
@@ -189,4 +252,6 @@ public final class HealthHudLayer {
         }
         return COLOR_HP_CRITICAL;
     }
+
+    private record StatusLine(Component prefix, Component text, int color) {}
 }

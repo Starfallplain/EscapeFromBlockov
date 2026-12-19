@@ -24,6 +24,7 @@
 
     "health.escapefromblockov.hud.title": "Health",
     "health.escapefromblockov.hud.no_status": "No conditions",
+    "health.escapefromblockov.hud.more_status": "+%s more",
     "health.escapefromblockov.body_part.head": "Head",
     "health.escapefromblockov.body_part.thorax": "Thorax",
     "health.escapefromblockov.body_part.stomach": "Stomach",
