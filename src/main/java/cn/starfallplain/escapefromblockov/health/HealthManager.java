@@ -183,6 +183,11 @@ public final class HealthManager {
         PlayerHealth health = getHealth(player);
         boolean changed = false;
 
+        // 骨折时无法奔跑：服务端强制关闭冲刺状态
+        if (health.hasFracture() && player.isSprinting()) {
+            player.setSprinting(false);
+        }
+
         if (health.getInvulnerabilityTicks() > 0) {
             health.setInvulnerabilityTicks(health.getInvulnerabilityTicks() - 1);
         }
