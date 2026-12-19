@@ -27,6 +27,10 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     private float lastDamage;
     private int bleedingTimer;
     private int stomachTimer;
+    /** 本次摔落事件的有效摔落距离；-1 表示当前没有待结算的摔落。 */
+    private float pendingFallDistance = -1.0F;
+    /** 本次摔落事件的伤害倍率（例如干草块会降低该值）。 */
+    private float pendingFallMultiplier = 1.0F;
 
     public PlayerHealth() {
         this.reset();
@@ -43,6 +47,8 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         this.lastDamage = 0.0F;
         this.bleedingTimer = 0;
         this.stomachTimer = 0;
+        this.pendingFallDistance = -1.0F;
+        this.pendingFallMultiplier = 1.0F;
     }
 
     /** 修正非法数值（例如读档或网络同步异常时）。 */
@@ -286,6 +292,32 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
 
     public void setStomachTimer(int ticks) {
         this.stomachTimer = ticks;
+    }
+
+    public float getPendingFallDistance() {
+        return this.pendingFallDistance;
+    }
+
+    public void setPendingFallDistance(float distance) {
+        this.pendingFallDistance = distance;
+    }
+
+    /** 取出并清空待结算的摔落距离；没有待结算时返回 -1。 */
+    public float consumePendingFallDistance() {
+        float distance = this.pendingFallDistance;
+        this.pendingFallDistance = -1.0F;
+        return distance;
+    }
+
+    public void setPendingFallMultiplier(float multiplier) {
+        this.pendingFallMultiplier = multiplier;
+    }
+
+    /** 取出并清空待结算的摔落伤害倍率；没有待结算时返回 1。 */
+    public float consumePendingFallMultiplier() {
+        float multiplier = this.pendingFallMultiplier;
+        this.pendingFallMultiplier = 1.0F;
+        return multiplier;
     }
 
     // ---------------------------------------------------------------- 序列化 / 网络同步

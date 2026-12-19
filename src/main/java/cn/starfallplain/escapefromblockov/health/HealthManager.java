@@ -14,8 +14,10 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -38,6 +40,16 @@ public final class HealthManager {
 
     /** 通过原版 hurt 击杀玩家时置位，让伤害绕过本系统的拦截。 */
     private static int internalDamageDepth = 0;
+
+    // ---------------------------------------------------------------- 摔落伤害标准
+    /** 低于该格数不造成摔落伤害。 */
+    private static final float FALL_MIN_DISTANCE = 5.0F;
+    /** 该格数时每条腿承受的伤害正好等于腿的最大生命值（双腿归零/断腿）。 */
+    private static final float FALL_BREAK_DISTANCE = 10.0F;
+    /** 线性函数的斜率：每多摔 1 格，每条腿增加的伤害。 */
+    private static final float FALL_DAMAGE_PER_BLOCK = 10.0F;
+    /** 用于抵消浮点误差，保证 10 格摔落稳定触发断腿。 */
+    private static final float FALL_DISTANCE_EPSILON = 0.05F;
 
     private HealthManager() {}
 
@@ -80,6 +92,27 @@ public final class HealthManager {
             return;
         }
 
+        DamageCategory category = DamageCategory.from(source);
+        if (category == DamageCategory.FALL) {
+            // 摔落伤害改为按摔落距离计算，双腿同时扣血，不参与普通无敌帧结算
+            float fallDistance = health.consumePendingFallDistance();
+            float fallMultiplier = health.consumePendingFallMultiplier();
+            if (fallDistance < 0.0F) {
+                // 没有经过 LivingFallEvent（例如其他模组直接造成 fall 伤害）时退回玩家当前摔落距离
+                fallDistance = Math.max(0.0F, player.fallDistance);
+                fallMultiplier = 1.0F;
+            }
+            float damagePerLeg = fallDamagePerLeg(fallDistance, fallMultiplier, amount);
+            if (damagePerLeg <= 0.0F) {
+                return;
+            }
+            boolean lethal = applyFallDamage(player, health, source, damagePerLeg);
+            if (!lethal) {
+                applyFeedback(player, source);
+            }
+            return;
+        }
+
         // 复刻原版无敌帧：10 tick 内只结算超出上次伤害的部分
         if (health.getInvulnerabilityTicks() > 10 && !source.is(DamageTypeTags.BYPASSES_COOLDOWN)) {
             float previous = health.getLastDamage();
@@ -93,9 +126,22 @@ public final class HealthManager {
             health.setInvulnerabilityTicks(20);
         }
 
-        boolean lethal = applyHit(player, health, source, amount);
+        boolean lethal = applyHit(player, health, source, amount, category);
         if (!lethal) {
             applyFeedback(player, source);
+        }
+    }
+
+    /**
+     * 记录 NeoForge 摔落事件中最终生效的摔落距离，供后续伤害结算使用。
+     * 放在最低优先级以读取其他模组修改后的距离；被取消时清空待结算值。
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public static void onLivingFall(LivingFallEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            PlayerHealth health = getHealth(player);
+            health.setPendingFallDistance(event.isCanceled() ? -1.0F : event.getDistance());
+            health.setPendingFallMultiplier(event.isCanceled() ? 1.0F : event.getDamageMultiplier());
         }
     }
 
@@ -187,9 +233,8 @@ public final class HealthManager {
      *
      * @return 玩家是否因此死亡
      */
-    private static boolean applyHit(ServerPlayer player, PlayerHealth health, DamageSource source, float amount) {
+    private static boolean applyHit(ServerPlayer player, PlayerHealth health, DamageSource source, float amount, DamageCategory category) {
         BodyPart part = HitLocationResolver.resolve(player, source);
-        DamageCategory category = DamageCategory.from(source);
 
         float overflow = health.applyDamageToPart(part, amount);
         clearBleedingIfBlacked(health, part);
@@ -237,8 +282,7 @@ public final class HealthManager {
                 case PROJECTILE -> 0.25F;
                 case EXPLOSION -> 0.25F;
                 case MELEE -> 0.30F;
-                case FALL -> 0.10F;
-                case FIRE, ENVIRONMENTAL -> 0.0F;
+                case FALL, FIRE, ENVIRONMENTAL -> 0.0F;
                 case OTHER -> 0.05F;
             };
             if (random.nextFloat() < lightChance) {
@@ -246,10 +290,9 @@ public final class HealthManager {
             }
         }
 
-        // 骨折只发生在四肢
+        // 骨折只发生在四肢（摔落骨折已由 applyFallDamage 单独确定性处理）
         if (part.isArm() || part.isLeg()) {
             float fractureChance = switch (category) {
-                case FALL -> 0.55F;
                 case EXPLOSION -> 0.25F;
                 case MELEE -> amount >= 8.0F ? 0.10F : 0.0F;
                 default -> 0.0F;
@@ -259,6 +302,66 @@ public final class HealthManager {
                 health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
             }
         }
+    }
+
+    // ---------------------------------------------------------------- 摔落伤害
+
+    /**
+     * 每条腿的摔落伤害（线性函数）：
+     * 5 格起受伤（15 点），此后每多 1 格 +10 点；10 格正好 65 点（腿部最大生命值），超过 10 格继续线性叠加。
+     * 同时乘以本次落地事件的伤害倍率（例如干草块会降低伤害）。
+     */
+    public static float fallDamagePerLeg(float distance, float multiplier, float fallbackVanillaAmount) {
+        if (distance < FALL_MIN_DISTANCE) {
+            // 兜底：完全拿不到摔落距离时，按本次 fall 伤害事件的原版数值分摊到双腿
+            if (distance <= 0.0F && fallbackVanillaAmount > 0.0F) {
+                return fallbackVanillaAmount;
+            }
+            return 0.0F;
+        }
+        float safeMultiplier = Math.max(0.0F, multiplier);
+        float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
+        float baseDamage = legMaxHp + (distance - FALL_BREAK_DISTANCE) * FALL_DAMAGE_PER_BLOCK;
+        if (distance >= FALL_BREAK_DISTANCE - FALL_DISTANCE_EPSILON && safeMultiplier >= 0.999F) {
+            baseDamage = Math.max(baseDamage, legMaxHp);
+        }
+        return Math.max(0.0F, baseDamage * safeMultiplier);
+    }
+
+    /**
+     * 结算摔落伤害：两条腿同时扣除相同伤害，腿部溢出伤害按正常倍率扩散到胸部。
+     * 每条腿受到的伤害达到腿部最大生命值时同时造成该腿骨折（10 格正好断腿）。
+     *
+     * @return 玩家是否因此死亡
+     */
+    private static boolean applyFallDamage(ServerPlayer player, PlayerHealth health, DamageSource source, float damagePerLeg) {
+        float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
+        boolean breaksLegs = damagePerLeg + 1.0E-3F >= legMaxHp;
+        float overflowMultiplier = Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
+
+        for (BodyPart leg : new BodyPart[] {BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG}) {
+            float overflow = health.applyDamageToPart(leg, damagePerLeg);
+            clearBleedingIfBlacked(health, leg);
+            if (overflow > 0.0F) {
+                health.applyDamageToPart(BodyPart.THORAX, overflow * overflowMultiplier);
+                clearBleedingIfBlacked(health, BodyPart.THORAX);
+            }
+            if (breaksLegs) {
+                health.addStatus(leg, StatusType.FRACTURE);
+            }
+        }
+        if (breaksLegs) {
+            health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
+        }
+
+        if (health.isVitalPartDead()) {
+            killPlayer(player, source);
+            return true;
+        }
+        applyVanillaHealth(player, health);
+        applyPenalties(player, health);
+        sync(player);
+        return false;
     }
 
     private static void clearBleedingIfBlacked(PlayerHealth health, BodyPart part) {
