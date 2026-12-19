@@ -1,0 +1,21 @@
+{
+    "item.escapefromblockov.bundle_of_wires":  "电线",
+    "item.escapefromblockov.usb_adapter":  "USB适配器",
+    "item.escapefromblockov.gas_analyzer":  "气体分析仪",
+    "item.escapefromblockov.ram_stick":  "内存条",
+    "item.escapefromblockov.power_cord":  "电源线",
+    "item.escapefromblockov.capacitor":  "电容",
+    "item.escapefromblockov.pc_cpu":  "CPU",
+    "item.escapefromblockov.game_console":  "Tetriz便携式游戏机",
+    "item.escapefromblockov.uhf_rfid_reader":  "UHFRDID固定式读取器",
+    "item.escapefromblockov.geiger_muller_counter":  "盖革-穆勒计数器",
+    "item.escapefromblockov.flash_storage_module":  "VPX闪存模块",
+    "item.escapefromblockov.electronic_components":  "电子元件",
+    "item.escapefromblockov.light_bulb":  "电灯泡",
+    "item.escapefromblockov.radiator_helix":  "螺旋散热器",
+    "item.escapefromblockov.graphics_card":  "显示卡",
+    "item.escapefromblockov.golden_smartphone":  "金手机",
+    "item.escapefromblockov.electric_motor":  "电动马达",
+    "item.escapefromblockov.electric_drill":  "电钻",
+    "item.escapefromblockov.server_ram_module":  "Memento服务器内存模块"
+}
