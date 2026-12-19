@@ -43,9 +43,6 @@
     "health.escapefromblockov.status.heavy_bleeding": "Heavy Bleeding",
     "health.escapefromblockov.status.fracture": "Fracture",
     "health.escapefromblockov.status.pain": "Pain",
-    "health.escapefromblockov.status.short.light_bleeding": "L",
-    "health.escapefromblockov.status.short.heavy_bleeding": "H",
-    "health.escapefromblockov.status.short.fracture": "F",
 
     "command.escapefromblockov.efbhealth.get": "Health: %s",
     "command.escapefromblockov.efbhealth.reset": "Health reset to full.",

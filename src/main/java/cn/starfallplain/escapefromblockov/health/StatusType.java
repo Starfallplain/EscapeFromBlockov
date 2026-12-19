@@ -27,10 +27,6 @@ public enum StatusType {
         return "health.escapefromblockov.status." + this.id;
     }
 
-    public String getShortTranslationKey() {
-        return "health.escapefromblockov.status.short." + this.id;
-    }
-
     @Nullable
     public static StatusType byId(String id) {
         return Arrays.stream(VALUES)
