@@ -23,7 +23,6 @@ import net.minecraft.network.chat.Component;
  * </ul>
  */
 public final class HealthHudLayer {
-    private static final int MARGIN = 8;
     private static final int PADDING = 4;
     private static final int HEADER_HEIGHT = 14;
     private static final int PART_GAP = 2;
@@ -45,9 +44,13 @@ public final class HealthHudLayer {
     private static final int FIGURE_WIDTH = ARM_W + PART_GAP + TORSO_W + PART_GAP + ARM_W;
     private static final int FIGURE_HEIGHT = HEAD_H + PART_GAP + TORSO_H + PART_GAP + STOMACH_H + PART_GAP + LEG_H;
 
-    // 背包外极简 HUD：只有人体轮廓
+    // 背包外极简 HUD：只有人体轮廓，缩小后放在快捷栏左侧
+    private static final float MINIMAL_SCALE = 0.75F;
     private static final int MINIMAL_WIDTH = FIGURE_WIDTH + PADDING * 2;
     private static final int MINIMAL_HEIGHT = FIGURE_HEIGHT + PADDING * 2;
+    private static final int HOTBAR_WIDTH = 182;
+    private static final int HOTBAR_HEIGHT = 22;
+    private static final int HOTBAR_GAP = 6;
 
     // 背包左侧详细面板：纵向布局，底部为损伤状态列表
     private static final int DETAIL_CONTENT_WIDTH = 100;
@@ -88,10 +91,23 @@ public final class HealthHudLayer {
         }
 
         PlayerHealth health = player.getData(HealthAttachments.PLAYER_HEALTH.get());
-        int x = MARGIN;
-        int y = MARGIN;
-        graphics.fill(x, y, x + MINIMAL_WIDTH, y + MINIMAL_HEIGHT, COLOR_PANEL_BG);
-        drawFigure(graphics, minecraft.font, health, x + PADDING, y + PADDING, false);
+
+        // 缩小后贴着快捷栏左侧、底边对齐快捷栏顶部
+        int screenWidth = graphics.guiWidth();
+        int screenHeight = graphics.guiHeight();
+        int hotbarLeft = (screenWidth - HOTBAR_WIDTH) / 2;
+        int hotbarTop = screenHeight - HOTBAR_HEIGHT;
+        int scaledWidth = Math.round(MINIMAL_WIDTH * MINIMAL_SCALE);
+        int scaledHeight = Math.round(MINIMAL_HEIGHT * MINIMAL_SCALE);
+        int x = Math.max(2, hotbarLeft - scaledWidth - HOTBAR_GAP);
+        int y = Math.max(2, hotbarTop - scaledHeight - 2);
+
+        graphics.pose().pushPose();
+        graphics.pose().translate((float) x, (float) y, 0.0F);
+        graphics.pose().scale(MINIMAL_SCALE, MINIMAL_SCALE, 1.0F);
+        graphics.fill(0, 0, MINIMAL_WIDTH, MINIMAL_HEIGHT, COLOR_PANEL_BG);
+        drawFigure(graphics, minecraft.font, health, PADDING, PADDING, false);
+        graphics.pose().popPose();
     }
 
     /**
