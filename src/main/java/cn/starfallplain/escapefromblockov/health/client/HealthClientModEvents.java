@@ -17,6 +17,8 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 public final class HealthClientModEvents {
     private static final ResourceLocation HEALTH_HUD_LAYER =
             ResourceLocation.fromNamespaceAndPath(EscapeFromBlockov.MODID, "health_hud");
+    private static final ResourceLocation WOUND_OVERLAY_LAYER =
+            ResourceLocation.fromNamespaceAndPath(EscapeFromBlockov.MODID, "wound_overlay");
     private static final LayeredDraw.Layer EMPTY_LAYER = (guiGraphics, deltaTracker) -> {};
 
     private HealthClientModEvents() {}
@@ -29,6 +31,8 @@ public final class HealthClientModEvents {
     @SubscribeEvent
     public static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
         event.registerAboveAll(HEALTH_HUD_LAYER, HealthHudLayer::render);
+        // 创口流血屏幕特效放在健康 HUD 下方
+        event.registerBelow(HEALTH_HUD_LAYER, WOUND_OVERLAY_LAYER, WoundOverlayLayer::render);
         // 用空图层替换原版生命值、饥饿值图层，彻底隐藏原版血条和饥饿条
         event.replaceLayer(VanillaGuiLayers.PLAYER_HEALTH, EMPTY_LAYER);
         event.replaceLayer(VanillaGuiLayers.FOOD_LEVEL, EMPTY_LAYER);
