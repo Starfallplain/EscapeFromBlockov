@@ -115,4 +115,4 @@ pc_cpu
 - 数值配置位于 `config/escapefromblockov-common.toml` 的 `[health]` 段
 - 玩家数据用 NeoForge Attachment 持久化并自动同步到客户端；死亡重生后重置满血
 
-代码位置：`src/main/java/cn/starfallplain/escapefromblockov/health/`（服务端逻辑）与 `health/client/`（HUD 与按键）。
+代码位置：`src/main/java/cn/starfallplain/escapefromblockov/health/`（服务端逻辑）与 `health/client/`（HUD 与按键）。公共健康 API 与接入说明见根目录 `HEALTH_API.md`。

@@ -2,6 +2,7 @@ package cn.starfallplain.escapefromblockov.health;
 
 import cn.starfallplain.escapefromblockov.Config;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
+import cn.starfallplain.escapefromblockov.health.api.DamageResult;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -217,7 +218,7 @@ public final class HealthManager {
                 health.setStomachTimer(0);
                 changed = true;
                 float damage = Config.STOMACH_BLACKOUT_DAMAGE.get().floatValue();
-                if (applyDot(player, health, BodyPart.STOMACH, damage, player.damageSources().generic())) {
+                if (applyDot(player, BodyPart.STOMACH, damage, player.damageSources().generic())) {
                     return;
                 }
             }
@@ -260,9 +261,7 @@ public final class HealthManager {
             rollStatuses(player, health, part, category, amount);
         }
 
-        applyVanillaHealth(player, health);
-        applyPenalties(player, health);
-        sync(player);
+        syncDerived(player, health);
         return false;
     }
 
@@ -352,10 +351,17 @@ public final class HealthManager {
             killPlayer(player, source);
             return true;
         }
-        applyVanillaHealth(player, health);
-        applyPenalties(player, health);
-        sync(player);
+        syncDerived(player, health);
         return false;
+    }
+
+    /** 供外部/API 使用：按摔落格数直接结算摔落伤害（落地倍率 1.0）。@return 玩家是否死亡 */
+    public static boolean applyFallDamageFromDistance(ServerPlayer player, float distanceBlocks) {
+        float damagePerLeg = fallDamagePerLeg(distanceBlocks, 1.0F, 0.0F);
+        if (damagePerLeg <= 0.0F || player.isDeadOrDying()) {
+            return false;
+        }
+        return applyFallDamage(player, getHealth(player), player.damageSources().fall(), damagePerLeg);
     }
 
     private static void clearWoundIfBlacked(PlayerHealth health, BodyPart part) {
@@ -393,31 +399,51 @@ public final class HealthManager {
             if (!health.hasStatus(part, StatusType.WOUND)) {
                 continue;
             }
-            if (applyDot(player, health, part, woundDamage, source)) {
+            if (applyDot(player, part, woundDamage, source)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** 对单个部位施加持续伤害（不会触发新的创口/骨折判定）。@return 玩家是否死亡 */
-    private static boolean applyDot(ServerPlayer player, PlayerHealth health, BodyPart part, float amount, DamageSource source) {
-        if (amount <= 0.0F) {
-            return false;
+    /**
+     * 对单个部位施加持续伤害（不走随机创口/骨折判定）。
+     *
+     * @return 玩家是否死亡
+     */
+    private static boolean applyDot(ServerPlayer player, BodyPart part, float amount, DamageSource source) {
+        return damagePartDirect(player, part, amount, source).lethal();
+    }
+
+    /**
+     * 公共 API / 内部持续伤害使用的底层入口：
+     * 直接对指定部位造成伤害，正常处理溢出到胸部、黑肢清除创口、头/胸致死与原版血条/惩罚同步。
+     * 不会掷随机创口或骨折；如需附加状态请调用 {@code HealthApi.addStatus}。
+     */
+    public static DamageResult damagePartDirect(ServerPlayer player, BodyPart part, float amount, DamageSource source) {
+        if (part == null || amount <= 0.0F || player.isDeadOrDying()) {
+            return new DamageResult(part, Math.max(amount, 0.0F), 0.0F, 0.0F, false);
         }
+        PlayerHealth health = getHealth(player);
+        float hpBefore = health.getHp(part);
         float overflow = health.applyDamageToPart(part, amount);
+        float hpLost = hpBefore - health.getHp(part);
         clearWoundIfBlacked(health, part);
+
+        float spillToThorax = 0.0F;
         if (overflow > 0.0F && !part.isVital()) {
-            float spill = overflow * Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
-            health.applyDamageToPart(BodyPart.THORAX, spill);
+            spillToThorax = overflow * Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
+            health.applyDamageToPart(BodyPart.THORAX, spillToThorax);
             clearWoundIfBlacked(health, BodyPart.THORAX);
         }
+
         if (health.isVitalPartDead()) {
+            DamageResult result = new DamageResult(part, amount, hpLost, spillToThorax, true);
             killPlayer(player, source);
-            return true;
+            return result;
         }
-        applyVanillaHealth(player, health);
-        return false;
+        syncDerived(player, health);
+        return new DamageResult(part, amount, hpLost, spillToThorax, false);
     }
 
     // ---------------------------------------------------------------- 死亡
@@ -442,13 +468,18 @@ public final class HealthManager {
             if (health.getHp(BodyPart.THORAX) <= 0.0F) {
                 health.setHp(BodyPart.THORAX, 1.0F);
             }
-            applyVanillaHealth(player, health);
-            applyPenalties(player, health);
-            sync(player);
+            syncDerived(player, health);
         }
     }
 
     // ---------------------------------------------------------------- 原版血条 / 属性惩罚
+
+    /** 根据当前健康数据刷新原版血条比例、属性惩罚，并把最新数据同步给客户端。 */
+    public static void syncDerived(ServerPlayer player, PlayerHealth health) {
+        applyVanillaHealth(player, health);
+        applyPenalties(player, health);
+        sync(player);
+    }
 
     /** 将 7 部位总血量比例映射回原版 0~20 血条，保证其他模组读取 getHealth() 时数值合理。 */
     public static void applyVanillaHealth(ServerPlayer player, PlayerHealth health) {
@@ -519,21 +550,13 @@ public final class HealthManager {
     private static void refreshPlayer(ServerPlayer player) {
         PlayerHealth health = getHealth(player);
         health.sanitize();
-        applyVanillaHealth(player, health);
-        applyPenalties(player, health);
-        sync(player);
+        syncDerived(player, health);
     }
 
     // ---------------------------------------------------------------- 调试用
 
-    /** 调试命令 /efbhealth damage 使用：直接扣部位血量并可致死，不掷出血/骨折。 */
+    /** 调试命令 /efbhealth damage 使用：直接扣部位血量并可致死，不掷随机创口/骨折。 */
     public static boolean debugDamage(ServerPlayer player, BodyPart part, float amount) {
-        PlayerHealth health = getHealth(player);
-        boolean dead = applyDot(player, health, part, amount, player.damageSources().generic());
-        if (!dead) {
-            applyPenalties(player, health);
-            sync(player);
-        }
-        return dead;
+        return damagePartDirect(player, part, amount, player.damageSources().generic()).lethal();
     }
 }
