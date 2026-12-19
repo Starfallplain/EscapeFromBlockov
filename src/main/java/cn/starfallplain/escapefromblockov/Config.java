@@ -11,13 +11,9 @@ public class Config {
             .comment("Multiplier applied to damage that overflows from a blacked-out body part onto the thorax.")
             .defineInRange("health.overflowDamageMultiplier", 0.7D, 0.0D, 10.0D);
 
-    public static final ModConfigSpec.DoubleValue LIGHT_BLEEDING_DAMAGE_PER_SECOND = BUILDER
-            .comment("Damage per second dealt to a body part with light bleeding.")
-            .defineInRange("health.lightBleedingDamagePerSecond", 0.5D, 0.0D, 100.0D);
-
-    public static final ModConfigSpec.DoubleValue HEAVY_BLEEDING_DAMAGE_PER_SECOND = BUILDER
-            .comment("Damage per second dealt to a body part with heavy bleeding.")
-            .defineInRange("health.heavyBleedingDamagePerSecond", 1.0D, 0.0D, 100.0D);
+    public static final ModConfigSpec.DoubleValue WOUND_DAMAGE_PER_SECOND = BUILDER
+            .comment("Damage per second dealt to a body part that has a wound.")
+            .defineInRange("health.woundDamagePerSecond", 0.5D, 0.0D, 100.0D);
 
     public static final ModConfigSpec.IntValue STOMACH_BLACKOUT_INTERVAL_TICKS = BUILDER
             .comment("How often (in ticks) a blacked-out stomach deals damage. 20 ticks = 1 second.")
@@ -26,10 +22,6 @@ public class Config {
     public static final ModConfigSpec.DoubleValue STOMACH_BLACKOUT_DAMAGE = BUILDER
             .comment("Damage applied to a blacked-out stomach on each interval (most of it overflows to the thorax).")
             .defineInRange("health.stomachBlackoutDamage", 1.0D, 0.0D, 100.0D);
-
-    public static final ModConfigSpec.IntValue PAIN_TICKS_ON_HEAVY_BLEEDING = BUILDER
-            .comment("Temporary pain duration (in ticks) after receiving heavy bleeding.")
-            .defineInRange("health.painTicksOnHeavyBleeding", 200, 0, 72000);
 
     public static final ModConfigSpec.IntValue PAIN_TICKS_ON_FRACTURE = BUILDER
             .comment("Temporary pain duration (in ticks) after receiving a fracture.")

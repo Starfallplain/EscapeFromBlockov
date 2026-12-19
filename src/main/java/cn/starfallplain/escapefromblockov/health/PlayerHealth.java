@@ -9,8 +9,8 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 
 /**
  * 单个玩家的部位生命值与状态数据。
- * 持久化字段：各部位 HP、出血/骨折位图、疼痛计时。
- * 以下字段仅服务端运行时使用，不序列化也不同步：无敌帧、出血/胃部掉血计时器。
+ * 持久化字段：各部位 HP、创口/骨折位图、疼痛计时。
+ * 以下字段仅服务端运行时使用，不序列化也不同步：无敌帧、创口/胃部掉血计时器。
  */
 public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     public static final int PART_COUNT = BodyPart.all().length;
@@ -25,7 +25,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     // 运行时字段
     private int invulnerabilityTicks;
     private float lastDamage;
-    private int bleedingTimer;
+    private int woundTimer;
     private int stomachTimer;
     /** 本次摔落事件的有效摔落距离；-1 表示当前没有待结算的摔落。 */
     private float pendingFallDistance = -1.0F;
@@ -45,7 +45,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         this.painTicks = 0;
         this.invulnerabilityTicks = 0;
         this.lastDamage = 0.0F;
-        this.bleedingTimer = 0;
+        this.woundTimer = 0;
         this.stomachTimer = 0;
         this.pendingFallDistance = -1.0F;
         this.pendingFallMultiplier = 1.0F;
@@ -189,20 +189,20 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         return this.statusMasks[type.ordinal()] != 0;
     }
 
-    public boolean hasLightBleeding() {
-        return this.hasAnyStatus(StatusType.LIGHT_BLEEDING);
+    public boolean hasWound(BodyPart part) {
+        return this.hasStatus(part, StatusType.WOUND);
     }
 
-    public boolean hasHeavyBleeding() {
-        return this.hasAnyStatus(StatusType.HEAVY_BLEEDING);
-    }
-
-    public boolean hasAnyBleeding() {
-        return this.hasLightBleeding() || this.hasHeavyBleeding();
+    public boolean hasAnyWound() {
+        return this.hasAnyStatus(StatusType.WOUND);
     }
 
     public boolean hasFracture() {
         return this.hasAnyStatus(StatusType.FRACTURE);
+    }
+
+    public boolean hasFracture(BodyPart part) {
+        return this.hasStatus(part, StatusType.FRACTURE);
     }
 
     // ---------------------------------------------------------------- 黑肢统计
@@ -278,12 +278,12 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         this.lastDamage = amount;
     }
 
-    public int getBleedingTimer() {
-        return this.bleedingTimer;
+    public int getWoundTimer() {
+        return this.woundTimer;
     }
 
-    public void setBleedingTimer(int ticks) {
-        this.bleedingTimer = ticks;
+    public void setWoundTimer(int ticks) {
+        this.woundTimer = ticks;
     }
 
     public int getStomachTimer() {

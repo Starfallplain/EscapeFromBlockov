@@ -7,8 +7,7 @@ import org.jetbrains.annotations.Nullable;
  * 可按部位附加的异常状态。
  */
 public enum StatusType {
-    LIGHT_BLEEDING("light_bleeding"),
-    HEAVY_BLEEDING("heavy_bleeding"),
+    WOUND("wound"),
     FRACTURE("fracture");
 
     private static final StatusType[] VALUES = values();

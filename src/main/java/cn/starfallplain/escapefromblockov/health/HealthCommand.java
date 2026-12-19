@@ -169,8 +169,7 @@ public final class HealthCommand {
         PlayerHealth health = HealthManager.getHealth(player);
         health.setHp(part, hp);
         if (health.isBlackedOut(part)) {
-            health.removeStatus(part, StatusType.LIGHT_BLEEDING);
-            health.removeStatus(part, StatusType.HEAVY_BLEEDING);
+            health.removeStatus(part, StatusType.WOUND);
         }
         applyAndSync(player, health);
         String hpText = String.format(Locale.ROOT, "%.1f", health.getHp(part));
@@ -206,9 +205,7 @@ public final class HealthCommand {
         }
         PlayerHealth health = HealthManager.getHealth(player);
         health.addStatus(part, status);
-        if (status == StatusType.HEAVY_BLEEDING) {
-            health.addPainTicks(Config.PAIN_TICKS_ON_HEAVY_BLEEDING.get());
-        } else if (status == StatusType.FRACTURE) {
+        if (status == StatusType.FRACTURE) {
             health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
         }
         applyAndSync(player, health);

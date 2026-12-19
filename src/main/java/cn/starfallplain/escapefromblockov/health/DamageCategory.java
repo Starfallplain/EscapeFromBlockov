@@ -5,7 +5,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 
 /**
- * 把原版伤害类型归类，用于决定命中分布、出血/骨折概率。
+ * 把原版伤害类型归类，用于决定命中分布、创口/骨折概率。
  */
 public enum DamageCategory {
     PROJECTILE,
