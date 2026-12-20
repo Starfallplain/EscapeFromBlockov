@@ -1,6 +1,8 @@
 package cn.starfallplain.escapefromblockov;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -13,7 +15,7 @@ public class LootCrateBlockEntity extends BlockEntity {
     public LootCrateBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.LOOT_CRATE.get(), pos, state);
         // 第一版先塞一个测试物品
-        inventory.setStackInSlot(0, new ItemStack(ModItems.PC_CPU.get()));
+        inventory.setStackInSlot(0, new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath(ModItems.MOD_ID, "pc_cpu"))));
     }
 
     public ItemStack extractOne() {
