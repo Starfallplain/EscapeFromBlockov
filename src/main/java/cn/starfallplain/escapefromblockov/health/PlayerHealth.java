@@ -1,0 +1,384 @@
+package cn.starfallplain.escapefromblockov.health;
+
+import java.util.Arrays;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.neoforged.neoforge.common.util.INBTSerializable;
+
+/**
+ * 单个玩家的部位生命值与状态数据。
+ * 持久化字段：各部位 HP、创口/骨折位图、疼痛计时。
+ * 以下字段仅服务端运行时使用，不序列化也不同步：无敌帧、创口/胃部掉血计时器。
+ */
+public final class PlayerHealth implements INBTSerializable<CompoundTag> {
+    public static final int PART_COUNT = BodyPart.all().length;
+
+    private static final int VALID_PART_MASK = (1 << PART_COUNT) - 1;
+    private static final int STATUS_COUNT = StatusType.values().length;
+
+    private final float[] hp = new float[PART_COUNT];
+    private final int[] statusMasks = new int[STATUS_COUNT];
+    private int painTicks;
+
+    // 运行时字段
+    private int invulnerabilityTicks;
+    private float lastDamage;
+    private int woundTimer;
+    private int stomachTimer;
+    /** 本次摔落事件的有效摔落距离；-1 表示当前没有待结算的摔落。 */
+    private float pendingFallDistance = -1.0F;
+    /** 本次摔落事件的伤害倍率（例如干草块会降低该值）。 */
+    private float pendingFallMultiplier = 1.0F;
+
+    public PlayerHealth() {
+        this.reset();
+    }
+
+    /** 恢复满血并清空全部状态。 */
+    public void reset() {
+        for (BodyPart part : BodyPart.all()) {
+            this.hp[part.ordinal()] = part.getMaxHp();
+        }
+        Arrays.fill(this.statusMasks, 0);
+        this.painTicks = 0;
+        this.invulnerabilityTicks = 0;
+        this.lastDamage = 0.0F;
+        this.woundTimer = 0;
+        this.stomachTimer = 0;
+        this.pendingFallDistance = -1.0F;
+        this.pendingFallMultiplier = 1.0F;
+    }
+
+    /** 修正非法数值（例如读档或网络同步异常时）。 */
+    public void sanitize() {
+        for (BodyPart part : BodyPart.all()) {
+            float value = this.hp[part.ordinal()];
+            if (Float.isNaN(value)) {
+                value = 0.0F;
+            }
+            this.hp[part.ordinal()] = Math.max(0.0F, Math.min(part.getMaxHp(), value));
+        }
+        for (int i = 0; i < STATUS_COUNT; i++) {
+            this.statusMasks[i] &= VALID_PART_MASK;
+        }
+        if (this.painTicks < 0) {
+            this.painTicks = 0;
+        }
+        if (this.invulnerabilityTicks < 0) {
+            this.invulnerabilityTicks = 0;
+        }
+    }
+
+    // ---------------------------------------------------------------- HP
+
+    public float getHp(BodyPart part) {
+        return this.hp[part.ordinal()];
+    }
+
+    public void setHp(BodyPart part, float value) {
+        if (Float.isNaN(value)) {
+            value = 0.0F;
+        }
+        this.hp[part.ordinal()] = Math.max(0.0F, Math.min(part.getMaxHp(), value));
+    }
+
+    /**
+     * 对指定部位造成伤害。
+     *
+     * @return 溢出伤害（部位归零后剩余的部分），未溢出返回 0
+     */
+    public float applyDamageToPart(BodyPart part, float amount) {
+        if (amount <= 0.0F) {
+            return 0.0F;
+        }
+        int index = part.ordinal();
+        float current = this.hp[index];
+        if (amount < current) {
+            this.hp[index] = current - amount;
+            return 0.0F;
+        }
+        this.hp[index] = 0.0F;
+        return amount - current;
+    }
+
+    public void healPart(BodyPart part, float amount) {
+        if (amount <= 0.0F) {
+            return;
+        }
+        int index = part.ordinal();
+        this.hp[index] = Math.min(part.getMaxHp(), this.hp[index] + amount);
+    }
+
+    public boolean isBlackedOut(BodyPart part) {
+        return this.hp[part.ordinal()] <= 0.0F;
+    }
+
+    public boolean isVitalPartDead() {
+        return this.isBlackedOut(BodyPart.HEAD) || this.isBlackedOut(BodyPart.THORAX);
+    }
+
+    public float getTotalHp() {
+        float total = 0.0F;
+        for (float value : this.hp) {
+            total += value;
+        }
+        return total;
+    }
+
+    public float getTotalMaxHp() {
+        float total = 0.0F;
+        for (BodyPart part : BodyPart.all()) {
+            total += part.getMaxHp();
+        }
+        return total;
+    }
+
+    public float getHealthRatio() {
+        float max = this.getTotalMaxHp();
+        return max <= 0.0F ? 0.0F : this.getTotalHp() / max;
+    }
+
+    // ---------------------------------------------------------------- 状态
+
+    public boolean hasStatus(BodyPart part, StatusType type) {
+        return (this.statusMasks[type.ordinal()] & (1 << part.ordinal())) != 0;
+    }
+
+    public void setStatus(BodyPart part, StatusType type, boolean enabled) {
+        if (enabled) {
+            this.addStatus(part, type);
+        } else {
+            this.removeStatus(part, type);
+        }
+    }
+
+    public void addStatus(BodyPart part, StatusType type) {
+        this.statusMasks[type.ordinal()] |= 1 << part.ordinal();
+    }
+
+    public void removeStatus(BodyPart part, StatusType type) {
+        this.statusMasks[type.ordinal()] &= ~(1 << part.ordinal());
+    }
+
+    public int getStatusMask(StatusType type) {
+        return this.statusMasks[type.ordinal()];
+    }
+
+    public void setStatusMask(StatusType type, int mask) {
+        this.statusMasks[type.ordinal()] = mask & VALID_PART_MASK;
+    }
+
+    public void clearStatus(StatusType type) {
+        this.statusMasks[type.ordinal()] = 0;
+    }
+
+    public void clearStatusOnPart(BodyPart part) {
+        int bit = ~(1 << part.ordinal());
+        for (int i = 0; i < STATUS_COUNT; i++) {
+            this.statusMasks[i] &= bit;
+        }
+    }
+
+    public void clearAllStatuses() {
+        Arrays.fill(this.statusMasks, 0);
+    }
+
+    public boolean hasAnyStatus(StatusType type) {
+        return this.statusMasks[type.ordinal()] != 0;
+    }
+
+    public boolean hasWound(BodyPart part) {
+        return this.hasStatus(part, StatusType.WOUND);
+    }
+
+    public boolean hasAnyWound() {
+        return this.hasAnyStatus(StatusType.WOUND);
+    }
+
+    public boolean hasFracture() {
+        return this.hasAnyStatus(StatusType.FRACTURE);
+    }
+
+    public boolean hasFracture(BodyPart part) {
+        return this.hasStatus(part, StatusType.FRACTURE);
+    }
+
+    // ---------------------------------------------------------------- 黑肢统计
+
+    public int countBlackedArms() {
+        int count = 0;
+        if (this.isBlackedOut(BodyPart.LEFT_ARM)) count++;
+        if (this.isBlackedOut(BodyPart.RIGHT_ARM)) count++;
+        return count;
+    }
+
+    public int countBlackedLegs() {
+        int count = 0;
+        if (this.isBlackedOut(BodyPart.LEFT_LEG)) count++;
+        if (this.isBlackedOut(BodyPart.RIGHT_LEG)) count++;
+        return count;
+    }
+
+    public int countFracturedArms() {
+        int count = 0;
+        if (this.hasStatus(BodyPart.LEFT_ARM, StatusType.FRACTURE)) count++;
+        if (this.hasStatus(BodyPart.RIGHT_ARM, StatusType.FRACTURE)) count++;
+        return count;
+    }
+
+    public int countFracturedLegs() {
+        int count = 0;
+        if (this.hasStatus(BodyPart.LEFT_LEG, StatusType.FRACTURE)) count++;
+        if (this.hasStatus(BodyPart.RIGHT_LEG, StatusType.FRACTURE)) count++;
+        return count;
+    }
+
+    // ---------------------------------------------------------------- 疼痛
+
+    public int getPainTicks() {
+        return this.painTicks;
+    }
+
+    public void setPainTicks(int ticks) {
+        this.painTicks = Math.max(0, ticks);
+    }
+
+    public void addPainTicks(int ticks) {
+        if (ticks > 0) {
+            this.painTicks = Math.max(this.painTicks, ticks);
+        }
+    }
+
+    /** 黑肢本身也会持续引发疼痛。 */
+    public boolean hasBlackoutPainSource() {
+        return this.countBlackedArms() > 0 || this.countBlackedLegs() > 0 || this.isBlackedOut(BodyPart.STOMACH);
+    }
+
+    public boolean isInPain() {
+        return this.painTicks > 0 || this.hasFracture() || this.hasBlackoutPainSource();
+    }
+
+    // ---------------------------------------------------------------- 运行时字段
+
+    public int getInvulnerabilityTicks() {
+        return this.invulnerabilityTicks;
+    }
+
+    public void setInvulnerabilityTicks(int ticks) {
+        this.invulnerabilityTicks = Math.max(0, ticks);
+    }
+
+    public float getLastDamage() {
+        return this.lastDamage;
+    }
+
+    public void setLastDamage(float amount) {
+        this.lastDamage = amount;
+    }
+
+    public int getWoundTimer() {
+        return this.woundTimer;
+    }
+
+    public void setWoundTimer(int ticks) {
+        this.woundTimer = ticks;
+    }
+
+    public int getStomachTimer() {
+        return this.stomachTimer;
+    }
+
+    public void setStomachTimer(int ticks) {
+        this.stomachTimer = ticks;
+    }
+
+    public float getPendingFallDistance() {
+        return this.pendingFallDistance;
+    }
+
+    public void setPendingFallDistance(float distance) {
+        this.pendingFallDistance = distance;
+    }
+
+    /** 取出并清空待结算的摔落距离；没有待结算时返回 -1。 */
+    public float consumePendingFallDistance() {
+        float distance = this.pendingFallDistance;
+        this.pendingFallDistance = -1.0F;
+        return distance;
+    }
+
+    public void setPendingFallMultiplier(float multiplier) {
+        this.pendingFallMultiplier = multiplier;
+    }
+
+    /** 取出并清空待结算的摔落伤害倍率；没有待结算时返回 1。 */
+    public float consumePendingFallMultiplier() {
+        float multiplier = this.pendingFallMultiplier;
+        this.pendingFallMultiplier = 1.0F;
+        return multiplier;
+    }
+
+    // ---------------------------------------------------------------- 序列化 / 网络同步
+
+    @Override
+    public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+        CompoundTag tag = new CompoundTag();
+        for (BodyPart part : BodyPart.all()) {
+            tag.putFloat("hp_" + part.getId(), this.hp[part.ordinal()]);
+        }
+        for (StatusType type : StatusType.values()) {
+            tag.putInt("status_" + type.getId(), this.statusMasks[type.ordinal()]);
+        }
+        tag.putInt("pain_ticks", this.painTicks);
+        return tag;
+    }
+
+    @Override
+    public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
+        this.reset();
+        for (BodyPart part : BodyPart.all()) {
+            String key = "hp_" + part.getId();
+            if (tag.contains(key)) {
+                this.hp[part.ordinal()] = tag.getFloat(key);
+            }
+        }
+        for (StatusType type : StatusType.values()) {
+            String key = "status_" + type.getId();
+            if (tag.contains(key)) {
+                this.statusMasks[type.ordinal()] = tag.getInt(key);
+            }
+        }
+        if (tag.contains("pain_ticks")) {
+            this.painTicks = tag.getInt("pain_ticks");
+        }
+        this.sanitize();
+    }
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, PlayerHealth> STREAM_CODEC =
+            StreamCodec.of((buf, health) -> health.write(buf), buf -> read(buf));
+
+    private void write(RegistryFriendlyByteBuf buf) {
+        for (BodyPart part : BodyPart.all()) {
+            buf.writeFloat(this.hp[part.ordinal()]);
+        }
+        for (StatusType type : StatusType.values()) {
+            buf.writeInt(this.statusMasks[type.ordinal()]);
+        }
+        buf.writeInt(this.painTicks);
+    }
+
+    private static PlayerHealth read(RegistryFriendlyByteBuf buf) {
+        PlayerHealth health = new PlayerHealth();
+        for (BodyPart part : BodyPart.all()) {
+            health.hp[part.ordinal()] = buf.readFloat();
+        }
+        for (StatusType type : StatusType.values()) {
+            health.statusMasks[type.ordinal()] = buf.readInt();
+        }
+        health.painTicks = buf.readInt();
+        health.sanitize();
+        return health;
+    }
+}

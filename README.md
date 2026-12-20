@@ -90,3 +90,29 @@ pc_cpu
 3脚本乱码：老版 PowerShell 控制台显示问题，不影响生成文件内容；可在脚本头加 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8。
 
 4改名后找不到物品：modid、包名、assets 目录名必须全部统一为 escapefromblockov。
+
+---
+
+## 健康系统（塔科夫风格）
+
+- 7 个身体部位（头 35 / 胸 85 / 胃 70 / 左臂 60 / 右臂 60 / 左腿 65 / 右腿 65，总计 440 HP）
+- 原版伤害会被拦截并按伤害类型分配到部位；头或胸归零立即死亡，其他部位归零变成“黑肢”并触发惩罚（腿减速/跳不高、臂挖掘/攻速下降、胃部周期性掉血）
+- 溢出伤害默认按 70% 转嫁给胸部（可配置）
+- 摔落伤害：低于 5 格不掉血；5~10 格按线性函数对双腿同时扣血（5 格每腿 15 点，每多 1 格 +10 点，10 格时每条腿正好承受 65 点并双腿归零骨折）；超过 10 格后每多 1 格每条腿 +6.5 点，腿部溢出伤害仍按溢出倍率正常扩散到胸部（满血时 19 格胸部剩约 3 点，20 格正好摔死）
+- 异常状态：创口（带创口的部位持续缓慢掉血，且屏幕四周出现脉动流血特效）、骨折（四肢，无法奔跑）、疼痛（移速/挖掘/攻速惩罚）
+- 完全屏蔽原版自然回血和再生药水；当前阶段可用 `/efbhealth` 调试命令恢复，医疗品在下一阶段加入
+- 原版血条与饥饿条已隐藏：背包外快捷栏左侧贴底显示缩小后的 7 部位色块（默认缩放 0.75，小窗口按可用空间自适应缩放且高度不超过屏幕的 25%；绿→黄绿→橙→红→灰表示血量比例）；打开背包（生存/创造物品栏）时在物品栏左侧显示详细面板，包含总血量、各部位名称与具体剩余血量、以及创口/骨折/疼痛状态列表
+- 默认按 `H` 开关健康面板（按键可在“控制”里修改）
+- 调试命令（需要管理员权限）：
+  - `/efbhealth get`
+  - `/efbhealth damage <部位> <数值>`
+  - `/efbhealth set <部位> <血量>`
+  - `/efbhealth heal <部位|all>`
+  - `/efbhealth status add|clear <部位|all> <状态|all>`
+  - `/efbhealth reset`
+  - 部位 id：`head`、`thorax`、`stomach`、`left_arm`、`right_arm`、`left_leg`、`right_leg`
+  - 状态 id：`wound`、`fracture`
+- 数值配置位于 `config/escapefromblockov-common.toml` 的 `[health]` 段
+- 玩家数据用 NeoForge Attachment 持久化并自动同步到客户端；死亡重生后重置满血
+
+代码位置：`src/main/java/cn/starfallplain/escapefromblockov/health/`（服务端逻辑）与 `health/client/`（HUD 与按键）。公共健康 API 与接入说明见根目录 `HEALTH_API.md`。

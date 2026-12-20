@@ -1,0 +1,65 @@
+package cn.starfallplain.escapefromblockov.health.client;
+
+import cn.starfallplain.escapefromblockov.health.HealthAttachments;
+import cn.starfallplain.escapefromblockov.health.PlayerHealth;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+
+/**
+ * 创口屏幕流血特效：任意部位带有“创口”状态时，
+ * 在屏幕四周绘制脉动的暗红色血晕与轻微整体泛红。
+ */
+public final class WoundOverlayLayer {
+    private static final int BANDS = 16;
+    private static final int BAND_THICKNESS = 2;
+    private static final int MAX_ALPHA = 140;
+    private static final int TINT_ALPHA = 14;
+    private static final int BLOOD_RGB = 0x8B0000;
+
+    private WoundOverlayLayer() {}
+
+    public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (player == null || minecraft.options.hideGui || minecraft.screen != null || player.isSpectator()) {
+            return;
+        }
+        PlayerHealth health = player.getData(HealthAttachments.PLAYER_HEALTH.get());
+        if (!health.hasAnyWound()) {
+            return;
+        }
+
+        int width = graphics.guiWidth();
+        int height = graphics.guiHeight();
+
+        // 呼吸式脉动，0.3 ~ 1.0
+        float phase = (System.currentTimeMillis() % 1600L) / 1600.0F;
+        float pulse = 0.65F + 0.35F * Mth.sin(phase * (float) (Math.PI * 2.0));
+
+        int tintAlpha = Math.round(TINT_ALPHA * pulse);
+        if (tintAlpha > 0) {
+            graphics.fill(0, 0, width, height, (tintAlpha << 24) | BLOOD_RGB);
+        }
+
+        for (int i = 0; i < BANDS; i++) {
+            float fade = 1.0F - (float) i / BANDS;
+            int alpha = Math.round(MAX_ALPHA * fade * fade * pulse);
+            if (alpha <= 0) {
+                continue;
+            }
+            int color = (alpha << 24) | BLOOD_RGB;
+            int inset = i * BAND_THICKNESS;
+            int outer = inset + BAND_THICKNESS;
+            if (outer * 2 >= Math.min(width, height)) {
+                break;
+            }
+            graphics.fill(inset, inset, width - inset, outer, color);
+            graphics.fill(inset, height - outer, width - inset, height - inset, color);
+            graphics.fill(inset, outer, outer, height - outer, color);
+            graphics.fill(width - outer, outer, width - inset, height - outer, color);
+        }
+    }
+}

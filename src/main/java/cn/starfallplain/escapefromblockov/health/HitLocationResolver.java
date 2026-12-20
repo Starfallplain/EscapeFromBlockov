@@ -1,0 +1,73 @@
+package cn.starfallplain.escapefromblockov.health;
+
+import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.util.RandomSource;
+
+/**
+ * 一期：按伤害类别做加权随机选择命中部位。
+ * 后续可在这里接入弹道高度、爆炸范围、摔落判定等更细的命中逻辑。
+ */
+public final class HitLocationResolver {
+    private static final float[] PROJECTILE_WEIGHTS = {0.09F, 0.43F, 0.13F, 0.08F, 0.08F, 0.095F, 0.095F};
+    private static final float[] MELEE_WEIGHTS = {0.06F, 0.30F, 0.14F, 0.14F, 0.14F, 0.11F, 0.11F};
+    private static final float[] EXPLOSION_WEIGHTS = {0.08F, 0.28F, 0.14F, 0.125F, 0.125F, 0.125F, 0.125F};
+    private static final float[] FIRE_WEIGHTS = {0.05F, 0.30F, 0.15F, 0.10F, 0.10F, 0.15F, 0.15F};
+    private static final float[] FALL_WEIGHTS = {0.0F, 0.05F, 0.05F, 0.05F, 0.05F, 0.40F, 0.40F};
+
+    private HitLocationResolver() {}
+
+    public static BodyPart resolve(Player player, DamageSource source) {
+        DamageCategory category = DamageCategory.from(source);
+        RandomSource random = player.getRandom();
+        return switch (category) {
+            case FALL -> pick(random, FALL_WEIGHTS);
+            case ENVIRONMENTAL -> resolveEnvironmental(random, source);
+            case PROJECTILE -> pick(random, PROJECTILE_WEIGHTS);
+            case MELEE -> pick(random, MELEE_WEIGHTS);
+            case EXPLOSION -> pick(random, EXPLOSION_WEIGHTS);
+            case FIRE -> pick(random, FIRE_WEIGHTS);
+            case OTHER -> pickDefault(random);
+        };
+    }
+
+    private static BodyPart resolveEnvironmental(RandomSource random, DamageSource source) {
+        if (source.is(DamageTypeTags.IS_DROWNING)) {
+            return BodyPart.THORAX;
+        }
+        if (source.is(DamageTypes.STARVE)) {
+            return random.nextFloat() < 0.6F ? BodyPart.STOMACH : BodyPart.THORAX;
+        }
+        return pickDefault(random);
+    }
+
+    private static BodyPart pickDefault(RandomSource random) {
+        BodyPart[] parts = BodyPart.all();
+        float[] weights = new float[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            weights[i] = parts[i].getBaseHitWeight();
+        }
+        return pick(random, weights);
+    }
+
+    private static BodyPart pick(RandomSource random, float[] weights) {
+        BodyPart[] parts = BodyPart.all();
+        float total = 0.0F;
+        for (float weight : weights) {
+            total += weight;
+        }
+        if (total <= 0.0F) {
+            return BodyPart.THORAX;
+        }
+        float roll = random.nextFloat() * total;
+        for (int i = 0; i < parts.length; i++) {
+            roll -= weights[i];
+            if (roll < 0.0F) {
+                return parts[i];
+            }
+        }
+        return parts[parts.length - 1];
+    }
+}
