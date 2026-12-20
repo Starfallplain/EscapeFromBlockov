@@ -116,7 +116,7 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 
 - 通过 `LivingFallEvent`（`EventPriority.LOWEST`, `receiveCanceled = true`）记录最终 `distance` 与 `damageMultiplier`，伤害事件中消费。
 - 每腿伤害 `fallDamagePerLeg(distance, multiplier, fallback)`：
-  - `distance < 5`：0（5 格以下不掉血）；若拿不到距离信息则退回事件原版数值。
+  - `distance < 5`：0（5 格以下不掉血）。若拿不到距离信息，双腿平分事件伤害。
   - `distance >= 5` 且 `<= 10`：`(65 + (distance - 10) × 10) × multiplier`；即 5 格 15/腿、6 格 25、7 格 35、8 格 45、9 格 55、**10 格 65/腿（正好等于腿最大生命 -> 双腿归零断腿并骨折）**。
   - `distance > 10`：`(65 + (distance - 10) × 6.5) × multiplier`。默认倍率下 20 格每条腿 130，双腿共溢出 130。
   - 距离在 `10 - 0.05` 以上且倍率 ≥ 0.999 时保证基础伤害不低于 65，抵消浮点误差。
@@ -225,7 +225,7 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 - `Treatment.preview(PlayerHealth, BodyPart target, int available)` 不修改数据。`target == null` 时按「大出血 → 小出血 → 创口 → 骨折」优先级与最低血量比例自动选点；显式指定目标失效时不会偷偷改成自动目标。
 - `HealthApi.treat` 只在服务端结算，负责扣治疗点/次数、清除状态、回血、施加药效和 `syncDerived`。`ItemUseApi` 在开始时校验并锁定目标，完成时重新检查同一物品、槽位、时长与余量。
 - 所有手术包使用后将目标部位当前血量设为 1，并扣除 `maxHpPenalty`：CMS 扣 15 上限，Surv12 扣 8 上限。`HealthApi.restoreMaxHp` 可用于后续恢复上限。
-- 物品栏左侧健康面板支持将医疗用品拖到对应部位直接快捷使用；右键物品仍可打开部位选择菜单。
+- 背包健康面板显示各部位当前血量和有效上限。左键拿起背包中的医疗用品会高亮可用部位，拖过去松开或再点一下部位即可使用。全身药品可点任意部位。右键菜单仍可选择目标。
 - 医疗用品定义集中在 `item/medical/MedicalCatalog.java`：ID、名称、占格、价格、重量、解锁等级与仓库根目录 `Medicine.csv` 对齐；运行时不读取 CSV。
 - `ItemInspectApi` 统一生成只读详情；`MedicalItem` 提供医疗品详情，其他物品可从 `Items.csv` 读取类别、价格和稀有度。
 
