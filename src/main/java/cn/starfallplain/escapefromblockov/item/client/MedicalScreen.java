@@ -9,6 +9,7 @@ import cn.starfallplain.escapefromblockov.item.api.ItemInspectApi;
 import cn.starfallplain.escapefromblockov.item.api.ItemUseApi;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalItem;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalRequest;
+import java.util.EnumSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -22,8 +23,10 @@ import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ContainerScreenEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
@@ -34,7 +37,12 @@ public final class MedicalScreen extends Screen {
     private final int slot;
     private final MedicalItem item;
     private boolean choosing;
-    private static Slot dragSource;
+    // 一次左键拿取可以直接拖放，也可以松开后再点部位。只有首次拿取能触发拖放。
+    private static Pickup pickup;
+    private static boolean dragging;
+    private static int consumedButton = -1;
+
+    private record Pickup(AbstractContainerScreen<?> screen, Slot source, ItemStack stack) {}
 
     private MedicalScreen(InventoryScreen parent, Slot source, MedicalItem item) {
         super(source.getItem().getHoverName());
@@ -45,58 +53,131 @@ public final class MedicalScreen extends Screen {
 
     @SubscribeEvent
     public static void click(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            dragSource = null;
-            if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)
-                    || !(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
-                    || Screen.hasShiftDown()) return;
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.player == null || !screen.getMenu().getCarried().isEmpty()) return;
-            Slot source = screen.getSlotUnderMouse();
-            if (source != null && source.container == mc.player.getInventory()
-                    && source.getItem().getItem() instanceof MedicalItem) {
-                dragSource = source;
+        int button = event.getButton();
+        if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)
+                || !isInventory(screen) || button != GLFW.GLFW_MOUSE_BUTTON_LEFT && button != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        ItemStack carried = screen.getMenu().getCarried();
+        dragging = false;
+        // The panel is outside the vanilla menu. Consume both halves of the click even
+        // over gaps and ineligible parts, otherwise vanilla drops the cursor stack.
+        if (carried.getItem() instanceof MedicalItem
+                && HealthHudLayer.inInventoryPanel(screen, event.getMouseX(), event.getMouseY())) {
+            event.setCanceled(true);
+            consumedButton = button;
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && !Screen.hasShiftDown()) {
+                useAt(screen, event.getMouseX(), event.getMouseY());
             }
             return;
         }
-        if (!(event.getScreen() instanceof InventoryScreen screen) || event.getButton() != GLFW.GLFW_MOUSE_BUTTON_RIGHT
-                || !screen.getMenu().getCarried().isEmpty() || Screen.hasShiftDown()) return;
+        pickup = null;
+        if (!carried.isEmpty() || Screen.hasShiftDown()) return;
         Slot source = screen.getSlotUnderMouse();
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || source == null || source.container != mc.player.getInventory()
+        if (source == null || source.container != mc.player.getInventory()
                 || !(source.getItem().getItem() instanceof MedicalItem item)) return;
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            pickup = new Pickup(screen, source, source.getItem().copy());
+            dragging = true;
+            return;
+        }
+        if (!(screen instanceof InventoryScreen inventory)) return;
         event.setCanceled(true);
         if (ItemUseApi.current(mc.player) != null) PacketDistributor.sendToServer(new MedicalRequest(-1, "", ""));
-        else mc.setScreen(new MedicalScreen(screen, source, item));
+        else mc.setScreen(new MedicalScreen(inventory, source, item));
     }
 
     @SubscribeEvent
     public static void release(ScreenEvent.MouseButtonReleased.Pre event) {
-        if (event.getButton() != GLFW.GLFW_MOUSE_BUTTON_LEFT || dragSource == null) return;
-        Slot source = dragSource;
-        dragSource = null;
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)
-                || !(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null || !screen.getMenu().slots.contains(source)) return;
-        ItemStack carried = screen.getMenu().getCarried();
-        if (carried.isEmpty() || !(carried.getItem() instanceof MedicalItem item)) return;
-        BodyPart target = HealthHudLayer.partAt(screen, event.getMouseX(), event.getMouseY());
-        if (target == null) return;
+        if (event.getButton() == consumedButton) {
+            consumedButton = -1;
+            event.setCanceled(true);
+            return;
+        }
+        if (event.getButton() != GLFW.GLFW_MOUSE_BUTTON_LEFT || !dragging) return;
+        dragging = false;
+        if (pickup == null || event.getScreen() != pickup.screen()) return;
+        var screen = pickup.screen();
+        if (!(screen.getMenu().getCarried().getItem() instanceof MedicalItem)
+                || !HealthHudLayer.inInventoryPanel(screen, event.getMouseX(), event.getMouseY())) return;
         event.setCanceled(true);
+        if (!Screen.hasShiftDown()) useAt(screen, event.getMouseX(), event.getMouseY());
+    }
+
+    @SubscribeEvent
+    public static void close(ScreenEvent.Closing event) {
+        pickup = null;
+        dragging = false;
+        consumedButton = -1;
+    }
+
+    private static boolean isInventory(AbstractContainerScreen<?> screen) {
+        return screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen;
+    }
+
+    private static int returnIndex(AbstractContainerScreen<?> screen) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || pickup == null || pickup.screen() != screen
+                || !screen.getMenu().slots.contains(pickup.source()) || pickup.source().container != player.getInventory()
+                || !ItemStack.matches(pickup.stack(), screen.getMenu().getCarried())) return -1;
+        var menu = player.inventoryMenu;
+        int index = menu.findSlot(player.getInventory(), pickup.source().getSlotIndex()).orElse(-1);
+        return index >= 0 && !menu.getSlot(index).hasItem() && menu.getSlot(index).mayPlace(pickup.stack()) ? index : -1;
+    }
+
+    private static EnumSet<BodyPart> targets(MedicalItem item, ItemStack stack) {
+        var player = Minecraft.getInstance().player;
+        var parts = EnumSet.noneOf(BodyPart.class);
+        if (player == null || player.isDeadOrDying() || player.isUsingItem() || ItemUseApi.current(player) != null
+                || player.getCooldowns().isOnCooldown(item)) return parts;
+        var treatment = item.spec.treatment();
+        int remaining = item.remaining(stack);
+        if (treatment.systemic()) {
+            if (HealthApi.preview(player, treatment, null, remaining).valid()) return EnumSet.allOf(BodyPart.class);
+        } else {
+            for (BodyPart part : BodyPart.all()) {
+                if (HealthApi.preview(player, treatment, part, remaining).valid()) parts.add(part);
+            }
+        }
+        return parts;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void highlight(ContainerScreenEvent.Render.Foreground event) {
+        var screen = event.getContainerScreen();
+        if (!isInventory(screen)) return;
+        ItemStack stack = screen.getMenu().getCarried();
+        if (!(stack.getItem() instanceof MedicalItem item)) return;
+        boolean canReturn = returnIndex(screen) >= 0;
+        var parts = canReturn ? targets(item, stack) : EnumSet.noneOf(BodyPart.class);
+        var hovered = HealthHudLayer.partAt(screen, event.getMouseX(), event.getMouseY());
+        String hint = !canReturn ? "store" : parts.isEmpty() ? "no_target"
+                : hovered != null && !parts.contains(hovered) ? "invalid_target"
+                : item.spec.treatment().systemic() ? "systemic" : "target";
+        HealthHudLayer.renderTargets(event.getGuiGraphics(), screen, parts, hovered,
+                Component.translatable("health.escapefromblockov.hud." + hint));
+    }
+
+    private static void useAt(AbstractContainerScreen<?> screen, double x, double y) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.gameMode == null) return;
+        BodyPart target = HealthHudLayer.partAt(screen, x, y);
+        int index = returnIndex(screen);
+        ItemStack carried = screen.getMenu().getCarried();
+        if (index < 0 || target == null || !(carried.getItem() instanceof MedicalItem item)
+                || !targets(item, carried).contains(target)) return;
         // Put the stack back through the same vanilla menu that picked it up. Creative
         // syncs slot edits through its listener and has no server-side cursor stack.
-        int sourceSlot = source.getSlotIndex();
+        int sourceSlot = pickup.source().getSlotIndex();
         var menu = mc.player.inventoryMenu;
-        int index = menu.findSlot(mc.player.getInventory(), sourceSlot).orElse(-1);
-        if (index < 0 || menu.getSlot(index).hasItem() || !menu.getSlot(index).mayPlace(carried)) return;
         if (screen instanceof CreativeModeInventoryScreen) {
             menu.clicked(index, 0, ClickType.PICKUP, mc.player);
             menu.broadcastChanges();
         } else {
             mc.gameMode.handleInventoryMouseClick(menu.containerId, index, 0, ClickType.PICKUP, mc.player);
         }
-        if (!menu.getCarried().isEmpty() || !menu.getSlot(index).getItem().is(item)) return;
+        if (!menu.getCarried().isEmpty() || !ItemStack.matches(menu.getSlot(index).getItem(), pickup.stack())) return;
+        pickup = null;
         String requested = item.spec.treatment().systemic() ? "" : target.getId();
         PacketDistributor.sendToServer(new MedicalRequest(sourceSlot, item.spec.id(), requested));
         mc.setScreen(null);
