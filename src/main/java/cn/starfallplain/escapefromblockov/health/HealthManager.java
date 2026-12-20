@@ -47,7 +47,7 @@ public final class HealthManager {
     private static final float FALL_MIN_DISTANCE = 5.0F;
     /** 该格数时每条腿承受的伤害正好等于腿的最大生命值（双腿归零/断腿）。 */
     private static final float FALL_BREAK_DISTANCE = 10.0F;
-    /** 线性函数的斜率：每多摔 1 格，每条腿增加的伤害。 */
+    /** 10 格以内的线性段斜率：每多摔 1 格，每条腿增加的伤害。 */
     private static final float FALL_DAMAGE_PER_BLOCK = 10.0F;
     /** 用于抵消浮点误差，保证 10 格摔落稳定触发断腿。 */
     private static final float FALL_DISTANCE_EPSILON = 0.05F;
@@ -300,8 +300,9 @@ public final class HealthManager {
     // ---------------------------------------------------------------- 摔落伤害
 
     /**
-     * 每条腿的摔落伤害（线性函数）：
-     * 5 格起受伤（15 点），此后每多 1 格 +10 点；10 格正好 65 点（腿部最大生命值），超过 10 格继续线性叠加。
+     * 每条腿的摔落伤害（分段线性函数）：
+     * 5 格起受伤（15 点），5~10 格每多 1 格 +10 点；10 格正好 65 点（腿部最大生命值，断腿）；
+     * 超过 10 格后每多 1 格 +6.5 点：满血时 19 格胸部约剩 3 点，20 格双腿溢出必死。
      * 同时乘以本次落地事件的伤害倍率（例如干草块会降低伤害）。
      */
     public static float fallDamagePerLeg(float distance, float multiplier, float fallbackVanillaAmount) {
@@ -313,8 +314,13 @@ public final class HealthManager {
             return 0.0F;
         }
         float safeMultiplier = Math.max(0.0F, multiplier);
+        // 超过断腿高度后斜率放缓：每多 1 格每条腿 +6.5，使满血玩家在 20 格正好摔死
+        float postBreakPerBlock = 6.5F;
         float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
-        float baseDamage = legMaxHp + (distance - FALL_BREAK_DISTANCE) * FALL_DAMAGE_PER_BLOCK;
+        float overBreak = distance - FALL_BREAK_DISTANCE;
+        float baseDamage = overBreak <= 0.0F
+                ? legMaxHp + overBreak * FALL_DAMAGE_PER_BLOCK
+                : legMaxHp + overBreak * postBreakPerBlock;
         if (distance >= FALL_BREAK_DISTANCE - FALL_DISTANCE_EPSILON && safeMultiplier >= 0.999F) {
             baseDamage = Math.max(baseDamage, legMaxHp);
         }

@@ -99,7 +99,8 @@ HealthApi.reset(player);                                               // 满血
 - 通过 `LivingFallEvent`（`EventPriority.LOWEST`, `receiveCanceled = true`）记录最终 `distance` 与 `damageMultiplier`，伤害事件中消费。
 - 每腿伤害 `fallDamagePerLeg(distance, multiplier, fallback)`：
   - `distance < 5`：0（5 格以下不掉血）；若拿不到距离信息则退回事件原版数值。
-  - `distance >= 5`：`(65 + (distance - 10) × 10) × multiplier`；即 5 格 15/腿、6 格 25、7 格 35、8 格 45、9 格 55、**10 格 65/腿（正好等于腿最大生命 -> 双腿归零断腿并骨折）**、之后每格 +10 线性叠加。
+  - `distance >= 5` 且 `<= 10`：`(65 + (distance - 10) × 10) × multiplier`；即 5 格 15/腿、6 格 25、7 格 35、8 格 45、9 格 55、**10 格 65/腿（正好等于腿最大生命 -> 双腿归零断腿并骨折）**。
+  - `distance > 10`：`(65 + (distance - 10) × 6.5) × multiplier`；满血时 19 格每条腿 123.5（胸部溢出合计 81.9，剩约 3.1），**20 格每条腿 130（胸部溢出合计 91，必死）**。
   - 距离在 `10 - 0.05` 以上且倍率 ≥ 0.999 时保证基础伤害不低于 65，抵消浮点误差。
 - **两条腿同时扣相同伤害**，各自溢出部分分别按 70% 转嫁胸部（正常溢出规则）；每腿受伤 ≥ 腿最大生命（65）时给该腿加 `FRACTURE` 并加骨折疼痛。
 - 摔落伤害不参与普通无敌帧结算。
