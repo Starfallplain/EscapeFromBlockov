@@ -8,6 +8,8 @@ import org.jetbrains.annotations.Nullable;
  */
 public enum StatusType {
     WOUND("wound"),
+    MINOR_BLEEDING("minor_bleeding"),
+    MAJOR_BLEEDING("major_bleeding"),
     FRACTURE("fracture");
 
     private static final StatusType[] VALUES = values();
@@ -24,6 +26,11 @@ public enum StatusType {
 
     public String getTranslationKey() {
         return "health.escapefromblockov.status." + this.id;
+    }
+
+    /** 创口/出血类状态：会持续掉血、触发屏幕流血特效，部位黑肢时自动清除。 */
+    public boolean isWoundOrBleeding() {
+        return this == WOUND || this == MINOR_BLEEDING || this == MAJOR_BLEEDING;
     }
 
     @Nullable

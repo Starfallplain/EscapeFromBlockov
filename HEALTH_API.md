@@ -18,17 +18,20 @@ import net.minecraft.server.level.ServerPlayer;
 // 读取（客户端/服务端都可以）
 float hp = HealthApi.getPartHp(player, BodyPart.LEFT_LEG);
 boolean wounded = HealthApi.hasWound(player, BodyPart.LEFT_LEG);
+boolean bleeds = HealthApi.hasAnyBleeding(player);
 boolean fractured = HealthApi.hasAnyFracture(player);
 boolean inPain = HealthApi.isInPain(player);
 
 // 写入（只在服务端对 ServerPlayer 生效；客户端调用会安全返回 false / 空结果）
 HealthApi.damagePart(player, BodyPart.LEFT_LEG, 20.0F, player.damageSources().generic());
-HealthApi.addStatus(player, BodyPart.LEFT_LEG, StatusType.WOUND);      // 创口：持续缓慢掉血 + 屏幕流血特效
-HealthApi.addStatus(player, BodyPart.LEFT_LEG, StatusType.FRACTURE);   // 骨折：无法奔跑 + 疼痛 + 惩罚
-HealthApi.healPart(player, BodyPart.LEFT_LEG, 15.0F);                  // 只回血，不清状态
-HealthApi.removeStatus(player, BodyPart.LEFT_LEG, StatusType.WOUND);   // 治疗创口（未来绷带等）
-HealthApi.healAll(player);                                             // 回满全部部位（不清状态）
-HealthApi.reset(player);                                               // 满血 + 清空全部状态与疼痛
+HealthApi.addStatus(player, BodyPart.LEFT_LEG, StatusType.WOUND);           // 创口：持续缓慢掉血 + 屏幕流血特效
+HealthApi.addStatus(player, BodyPart.LEFT_LEG, StatusType.MINOR_BLEEDING);  // 小出血：更快掉血（默认 1.0 HP/s）
+HealthApi.addStatus(player, BodyPart.LEFT_LEG, StatusType.MAJOR_BLEEDING);  // 大出血：强力掉血（默认 2.5 HP/s）+ 更强屏幕特效
+HealthApi.addStatus(player, BodyPart.LEFT_LEG, StatusType.FRACTURE);        // 骨折：无法奔跑 + 疼痛 + 惩罚
+HealthApi.healPart(player, BodyPart.LEFT_LEG, 15.0F);                       // 只回血，不清状态
+HealthApi.removeStatus(player, BodyPart.LEFT_LEG, StatusType.MAJOR_BLEEDING); // 止血（未来医疗品）
+HealthApi.healAll(player);                                                  // 回满全部部位（不清状态）
+HealthApi.reset(player);                                                    // 满血 + 清空全部状态与疼痛
 ```
 
 ---
@@ -55,18 +58,21 @@ HealthApi.reset(player);                                               // 满血
 
 | 枚举 | id | 中文 | 效果 |
 | --- | --- | --- | --- |
-| `WOUND` | `wound` | 创口 | 该部位每秒损失 `woundDamagePerSecond` 点生命（默认 0.5/s，缓慢持续掉血）；任意部位有创口时客户端屏幕四周出现脉动流血特效；部位归零（黑肢）时自动移除创口 |
+| `WOUND` | `wound` | 创口 | 该部位每秒损失 `woundDamagePerSecond` 点生命（默认 0.5/s，缓慢持续掉血）；任意部位有创口时客户端屏幕四周出现脉动流血特效；部位归零（黑肢）时自动移除 |
+| `MINOR_BLEEDING` | `minor_bleeding` | 小出血 | 该部位每秒损失 `minorBleedingDamagePerSecond` 点生命（默认 1.0/s）；屏幕流血特效中等强度；部位黑肢时自动移除；与创口/大出血可叠加掉血 |
+| `MAJOR_BLEEDING` | `major_bleeding` | 大出血 | 该部位每秒损失 `majorBleedingDamagePerSecond` 点生命（默认 2.5/s）；屏幕流血特效最强、脉动最快（约 0.9s 周期）；部位黑肢时自动移除；与创口/小出血可叠加掉血 |
 | `FRACTURE` | `fracture` | 骨折 | 可存在于任意部位（实际投掷只给四肢）；存在任意骨折时**无法奔跑**（客户端 Mixin 阻止起跑 + 双端每 tick 强制关闭 sprint）；同时计入疼痛来源 |
 
 - **疼痛不是 `StatusType`**：`PlayerHealth.isInPain()` = 临时 `painTicks > 0` **或** 存在任意骨折 **或** 存在黑肢手臂/腿/胃。
 - **黑肢（blacked out）** 也是派生状态：`hp <= 0`，不在 `StatusType` 中。
+- `StatusType.isWoundOrBleeding()`：`WOUND` / `MINOR_BLEEDING` / `MAJOR_BLEEDING` 为 `true`（用于黑肢清除与 `addStatus` 限制）。
 - `StatusType.getTranslationKey()` 返回 `health.escapefromblockov.status.<id>`。
 
 ### 2.3 `PlayerHealth`（附件数据）
 
 - 附件注册 id：`escapefromblockov:player_health`（`HealthAttachments.PLAYER_HEALTH`，NeoForge `AttachmentType`，自动存档并同步）。
 - 持久化 NBT 键：`hp_<partId>`、`status_<statusId>`（位图）、`pain_ticks`。
-- 运行时字段（不存档、不同步）：无敌帧 `invulnerabilityTicks` / `lastDamage`、创口计时 `woundTimer`、胃部计时 `stomachTimer`、待结算摔落 `pendingFallDistance` / `pendingFallMultiplier`。
+- 运行时字段（不存档、不同步）：无敌帧 `invulnerabilityTicks` / `lastDamage`、创口/出血计时 `bleedTimer`、胃部计时 `stomachTimer`、待结算摔落 `pendingFallDistance` / `pendingFallMultiplier`。
 - 读取可直接用 `HealthApi`；**不要直接改 `PlayerHealth` 再指望自动生效**——写入请走 `HealthApi`。
 
 ---
@@ -84,15 +90,20 @@ HealthApi.reset(player);                                               // 满血
 
 - 对命中部位扣血；若该部位归零且**不是致命部位**，溢出量 × `overflowDamageMultiplier`（默认 0.7）转嫁给胸部。
 - 头或胸 `<= 0`：通过原版 `player.hurt(source, 大量伤害)` 击杀，保留死亡消息、掉落、统计；图腾等保命生效时把致命部位恢复到 1 点。
-- 黑肢部位会清除其 `WOUND`。
+- 黑肢部位会自动清除其创口/出血类状态（`WOUND` / `MINOR_BLEEDING` / `MAJOR_BLEEDING`）。
 - 直接伤害/持续伤害结算后经 `syncDerived` 刷新：原版血条比例、属性惩罚、附件同步。
 
 ### 3.3 随机状态投掷（仅普通命中 `rollStatuses`）
 
 - 伤害 `< 1` 不掷状态；只有命中后该部位未黑肢才掷。
 - 创口概率：`PROJECTILE 45%`、`EXPLOSION 35%`、`MELEE`（≥6 伤害 20%，否则 8%）、`OTHER 5%`；`FIRE` / `FALL` / `ENVIRONMENTAL` 为 0。
+- 出血概率（与创口独立，同一击仍可能同时获得创口 + 一种出血）：
+  - 大出血：`PROJECTILE 18%`、`EXPLOSION 25%`、`MELEE`（≥8 伤害 8%，否则 0）、`OTHER 3%`。
+  - 小出血（未掷中大出血时）：`PROJECTILE 30%`、`EXPLOSION 25%`、`MELEE 25%`、`OTHER 8%`。
+  - 同一击的大出血/小出血互斥；`FIRE` / `FALL` / `ENVIRONMENTAL` 为 0。
+- 持续掉血：每秒（20 tick）对每个部位累加其 `WOUND` / `MINOR_BLEEDING` / `MAJOR_BLEEDING` 对应每秒伤害，经 `damagePartDirect` 正常结算溢出/致死/同步。
 - 骨折概率（仅四肢）：`EXPLOSION 25%`、`MELEE`（≥8 伤害 10%）、其他 0；`FALL` 由摔落公式确定性处理。
-- 创口不再影响疼痛计时；骨折会 `addPainTicks(painTicksOnFracture)`（默认 300 tick）。
+- 创口/出血不影响疼痛计时；骨折会 `addPainTicks(painTicksOnFracture)`（默认 300 tick）。
 
 ### 3.4 摔落伤害（确定性公式）
 
@@ -127,9 +138,9 @@ HealthApi.reset(player);                                               // 满血
 ### 3.7 客户端表现
 
 - HUD 图层 `escapefromblockov:health_hud`（`HealthHudLayer`，注册在 `RegisterGuiLayersEvent`）：
-  - 背包外：极简色块，缩放 0.75，贴快捷栏左侧、底边对齐快捷栏顶部；只显示 7 部位轮廓与颜色（绿 >75% / 黄绿 >50% / 橙 >25% / 红 >0 / 深灰 0），不显示文字与数值；打开任意 Screen 时隐藏（`minecraft.screen != null` 或 `hideGui`）。
+  - 背包外：极简色块，默认缩放 0.75，贴屏幕底部且紧贴快捷栏左侧；小窗口按可用空间自适应缩放且高度不超过屏幕 25%；只显示 7 部位轮廓与颜色（绿 >75% / 黄绿 >50% / 橙 >25% / 红 >0 / 深灰 0），不显示文字与数值；打开任意 Screen 时隐藏（`minecraft.screen != null` 或 `hideGui`）。
   - 背包内：`ContainerScreenEvent.Render.Foreground` 中，对 `InventoryScreen` / `CreativeModeInventoryScreen` 在物品栏左侧绘制详细面板（标题、总血量、部位名称、具体剩余血量、状态列表）；位置使用相对物品栏 GUI 的负坐标，必要时贴屏幕左缘。
-- 流血叠层 `escapefromblockov:wound_overlay`（`WoundOverlayLayer`，注册在 HUD 下方）：任意部位存在 `WOUND` 时在屏幕边缘绘制脉动暗红血晕（约 32px 渐隐带）与轻微全屏泛红。
+- 流血叠层 `escapefromblockov:wound_overlay`（`WoundOverlayLayer`，注册在 HUD 下方）：任意部位存在创口/小出血/大出血时在屏幕边缘绘制脉动暗红血晕（约 32px 渐隐带）与轻微全屏泛红。严重程度：仅创口（1.0×，1.6s 周期）< 小出血（1.2×，1.3s）< 大出血（1.6×，0.9s）。
 - 原版血条与饥饿条：`RegisterGuiLayersEvent.replaceLayer` 将 `VanillaGuiLayers.PLAYER_HEALTH` 与 `FOOD_LEVEL` 替换为空图层。
 - 骨折禁跑：
   - 客户端 Mixin `cn.starfallplain.escapefromblockov.mixin.LocalPlayerSprintMixin` 注入 `LocalPlayer#canStartSprinting`，骨折时返回 false 阻止起跑（配置见 `src/main/resources/escapefromblockov.mixins.json`，在 `src/main/templates/META-INF/neoforge.mods.toml` 的 `[[mixins]]` 中注册）。
@@ -159,6 +170,9 @@ HealthApi.reset(player);                                               // 满血
 | `isVitalPartDead(Player)` | `boolean` | 头或胸 ≤ 0 |
 | `hasStatus(Player, BodyPart, StatusType)` | `boolean` | 通用状态查询 |
 | `hasWound(Player, BodyPart)` / `hasAnyWound(Player)` | `boolean` | 创口查询 |
+| `hasMinorBleeding(Player, BodyPart)` / `hasAnyMinorBleeding(Player)` | `boolean` | 小出血查询 |
+| `hasMajorBleeding(Player, BodyPart)` / `hasAnyMajorBleeding(Player)` | `boolean` | 大出血查询 |
+| `hasAnyBleeding(Player)` | `boolean` | 任意部位是否有小出血或大出血（不含创口） |
 | `hasFracture(Player, BodyPart)` / `hasAnyFracture(Player)` | `boolean` | 骨折查询 |
 | `isInPain(Player)` | `boolean` | 派生疼痛（临时/骨折/黑肢） |
 | `getPainTicks(Player)` | `int` | 临时疼痛剩余 tick |
@@ -167,11 +181,11 @@ HealthApi.reset(player);                                               // 满血
 
 | 方法 | 返回 | 说明 |
 | --- | --- | --- |
-| `damagePart(Player, BodyPart, float amount, DamageSource)` | `DamageResult` | 直接伤害部位：溢出到胸部、黑肢清创口、致命死亡、刷新派生与同步；不掷随机状态；`source == null` 用 `generic()` |
+| `damagePart(Player, BodyPart, float amount, DamageSource)` | `DamageResult` | 直接伤害部位：溢出到胸部、黑肢清除创口/出血、致命死亡、刷新派生与同步；不掷随机状态；`source == null` 用 `generic()` |
 | `healPart(Player, BodyPart, float amount)` | `boolean` | 只加血（上限最大 HP），不清状态；血量变化才返回 true |
 | `healAll(Player)` | `boolean` | 全部位回满，不清状态 |
 | `reset(Player)` | `boolean` | 满血 + 清空状态/疼痛/计时器（等同重生） |
-| `addStatus(Player, BodyPart, StatusType)` | `boolean` | 添加状态并同步；骨折附带疼痛计时并 `setSprinting(false)`；创口不能加到已黑肢部位；返回是否为新添加 |
+| `addStatus(Player, BodyPart, StatusType)` | `boolean` | 添加状态并同步；骨折附带疼痛计时并 `setSprinting(false)`；创口/小出血/大出血不能加到已黑肢部位；返回是否为新添加 |
 | `removeStatus(Player, BodyPart, StatusType)` | `boolean` | 移除单个状态；原本存在才返回 true |
 | `clearStatuses(Player, BodyPart)` | `boolean` | 清除该部位全部状态 |
 | `clearAllStatuses(Player)` | `boolean` | 清除全部状态与疼痛计时 |
@@ -195,6 +209,8 @@ HealthApi.reset(player);                                               // 满血
 | --- | --- | --- |
 | `overflowDamageMultiplier` | 0.7 | 非致命部位溢出伤害转嫁胸部的倍率 |
 | `woundDamagePerSecond` | 0.5 | 创口每秒伤害 |
+| `minorBleedingDamagePerSecond` | 1.0 | 小出血每秒伤害 |
+| `majorBleedingDamagePerSecond` | 2.5 | 大出血每秒伤害 |
 | `stomachBlackoutIntervalTicks` | 60 | 胃部黑肢掉血间隔 tick（20 tick = 1s） |
 | `stomachBlackoutDamage` | 1.0 | 胃部黑肢单次伤害（溢出 70% 到胸部） |
 | `painTicksOnFracture` | 300 | 骨折附加的临时疼痛 tick |
@@ -219,13 +235,13 @@ HealthApi.reset(player);                                               // 满血
 | `/efbhealth get` | 输出各部位 `hp/max`、状态、`pain`、`painTicks` |
 | `/efbhealth reset` | 满血并清空全部状态/疼痛 |
 | `/efbhealth heal <part\|all>` | 恢复指定部位/全部 |
-| `/efbhealth set <part> <hp>` | 设置部位血量（设为 0 时清该部位创口；不会立即触发死亡） |
+| `/efbhealth set <part> <hp>` | 设置部位血量（设为 0 时清该部位创口/出血状态；不会立即触发死亡） |
 | `/efbhealth damage <part> <amount>` | 直接伤害指定部位（走溢出/致死/同步，不掷随机状态） |
 | `/efbhealth status add <part> <status>` | 添加状态（骨折附带疼痛） |
 | `/efbhealth status clear <part\|all> <status\|all>` | 清除状态 |
 
 - 部位 id：`head`、`thorax`、`stomach`、`left_arm`、`right_arm`、`left_leg`、`right_leg`
-- 状态 id：`wound`、`fracture`
+- 状态 id：`wound`、`minor_bleeding`、`major_bleeding`、`fracture`
 - 反馈消息与 HUD 文本均在 `src/main/resources/assets/escapefromblockov/lang/zh_cn.json` 与 `en_us.json`。中文优先使用完整术语（如“创口”“骨折”“疼痛”），不要用单字缩写。
 
 ---

@@ -199,13 +199,13 @@ public final class HealthManager {
             }
         }
 
-        // 创口：每秒结算一次，带创口的部位持续缓慢掉血
-        health.setWoundTimer(health.getWoundTimer() + 1);
-        if (health.getWoundTimer() >= 20) {
-            health.setWoundTimer(0);
-            if (health.hasAnyWound()) {
+        // 创口/小出血/大出血：每秒结算一次，受影响部位按状态累加持续掉血
+        health.setBleedTimer(health.getBleedTimer() + 1);
+        if (health.getBleedTimer() >= 20) {
+            health.setBleedTimer(0);
+            if (health.hasAnyBleedEffect()) {
                 changed = true;
-                if (applyWoundTick(player, health)) {
+                if (applyBleedTick(player, health)) {
                     return;
                 }
             }
@@ -243,13 +243,13 @@ public final class HealthManager {
         BodyPart part = HitLocationResolver.resolve(player, source);
 
         float overflow = health.applyDamageToPart(part, amount);
-        clearWoundIfBlacked(health, part);
+        clearBleedStatusesIfBlacked(health, part);
 
         // 非致命部位归零后，溢出伤害按倍率转嫁给胸部
         if (overflow > 0.0F && !part.isVital()) {
             float spill = overflow * Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
             health.applyDamageToPart(BodyPart.THORAX, spill);
-            clearWoundIfBlacked(health, BodyPart.THORAX);
+            clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
         }
 
         if (health.isVitalPartDead()) {
@@ -281,6 +281,29 @@ public final class HealthManager {
         };
         if (random.nextFloat() < woundChance) {
             health.addStatus(part, StatusType.WOUND);
+        }
+
+        // 大出血 / 小出血：同一击二者互斥（先掷大出血，未命中再掷小出血）
+        float majorBleedingChance = switch (category) {
+            case PROJECTILE -> 0.18F;
+            case EXPLOSION -> 0.25F;
+            case MELEE -> amount >= 8.0F ? 0.08F : 0.0F;
+            case OTHER -> 0.03F;
+            default -> 0.0F;
+        };
+        if (random.nextFloat() < majorBleedingChance) {
+            health.addStatus(part, StatusType.MAJOR_BLEEDING);
+        } else {
+            float minorBleedingChance = switch (category) {
+                case PROJECTILE -> 0.30F;
+                case EXPLOSION -> 0.25F;
+                case MELEE -> 0.25F;
+                case OTHER -> 0.08F;
+                default -> 0.0F;
+            };
+            if (random.nextFloat() < minorBleedingChance) {
+                health.addStatus(part, StatusType.MINOR_BLEEDING);
+            }
         }
 
         // 骨折只发生在四肢（摔落骨折已由 applyFallDamage 单独确定性处理）
@@ -340,10 +363,10 @@ public final class HealthManager {
 
         for (BodyPart leg : new BodyPart[] {BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG}) {
             float overflow = health.applyDamageToPart(leg, damagePerLeg);
-            clearWoundIfBlacked(health, leg);
+            clearBleedStatusesIfBlacked(health, leg);
             if (overflow > 0.0F) {
                 health.applyDamageToPart(BodyPart.THORAX, overflow * overflowMultiplier);
-                clearWoundIfBlacked(health, BodyPart.THORAX);
+                clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
             }
             if (breaksLegs) {
                 health.addStatus(leg, StatusType.FRACTURE);
@@ -370,11 +393,15 @@ public final class HealthManager {
         return applyFallDamage(player, getHealth(player), player.damageSources().fall(), damagePerLeg);
     }
 
-    private static void clearWoundIfBlacked(PlayerHealth health, BodyPart part) {
+    private static void clearBleedStatusesIfBlacked(PlayerHealth health, BodyPart part) {
         if (!health.isBlackedOut(part)) {
             return;
         }
-        health.removeStatus(part, StatusType.WOUND);
+        for (StatusType type : StatusType.values()) {
+            if (type.isWoundOrBleeding()) {
+                health.removeStatus(part, type);
+            }
+        }
     }
 
     /** 通过取消反馈后的手动补充：受击动画/音效交给原版 ClientboundDamageEventPacket，击退手动补上。 */
@@ -397,15 +424,27 @@ public final class HealthManager {
 
     // ---------------------------------------------------------------- 持续伤害
 
-    /** 创口持续掉血：每秒对每个带创口的部位造成缓慢伤害。@return 玩家是否死亡 */
-    private static boolean applyWoundTick(ServerPlayer player, PlayerHealth health) {
+    /** 创口/出血持续掉血：每秒对每个受影响的部位按状态累加伤害。@return 玩家是否死亡 */
+    private static boolean applyBleedTick(ServerPlayer player, PlayerHealth health) {
         float woundDamage = Config.WOUND_DAMAGE_PER_SECOND.get().floatValue();
+        float minorDamage = Config.MINOR_BLEEDING_DAMAGE_PER_SECOND.get().floatValue();
+        float majorDamage = Config.MAJOR_BLEEDING_DAMAGE_PER_SECOND.get().floatValue();
         DamageSource source = player.damageSources().generic();
         for (BodyPart part : BodyPart.all()) {
-            if (!health.hasStatus(part, StatusType.WOUND)) {
+            float damage = 0.0F;
+            if (health.hasStatus(part, StatusType.WOUND)) {
+                damage += woundDamage;
+            }
+            if (health.hasStatus(part, StatusType.MINOR_BLEEDING)) {
+                damage += minorDamage;
+            }
+            if (health.hasStatus(part, StatusType.MAJOR_BLEEDING)) {
+                damage += majorDamage;
+            }
+            if (damage <= 0.0F) {
                 continue;
             }
-            if (applyDot(player, part, woundDamage, source)) {
+            if (applyDot(player, part, damage, source)) {
                 return true;
             }
         }
@@ -434,13 +473,13 @@ public final class HealthManager {
         float hpBefore = health.getHp(part);
         float overflow = health.applyDamageToPart(part, amount);
         float hpLost = hpBefore - health.getHp(part);
-        clearWoundIfBlacked(health, part);
+        clearBleedStatusesIfBlacked(health, part);
 
         float spillToThorax = 0.0F;
         if (overflow > 0.0F && !part.isVital()) {
             spillToThorax = overflow * Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
             health.applyDamageToPart(BodyPart.THORAX, spillToThorax);
-            clearWoundIfBlacked(health, BodyPart.THORAX);
+            clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
         }
 
         if (health.isVitalPartDead()) {

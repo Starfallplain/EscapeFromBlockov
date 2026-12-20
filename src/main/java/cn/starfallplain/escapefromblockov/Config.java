@@ -15,6 +15,14 @@ public class Config {
             .comment("Damage per second dealt to a body part that has a wound.")
             .defineInRange("health.woundDamagePerSecond", 0.5D, 0.0D, 100.0D);
 
+    public static final ModConfigSpec.DoubleValue MINOR_BLEEDING_DAMAGE_PER_SECOND = BUILDER
+            .comment("Damage per second dealt to a body part with minor bleeding.")
+            .defineInRange("health.minorBleedingDamagePerSecond", 1.0D, 0.0D, 100.0D);
+
+    public static final ModConfigSpec.DoubleValue MAJOR_BLEEDING_DAMAGE_PER_SECOND = BUILDER
+            .comment("Damage per second dealt to a body part with major bleeding.")
+            .defineInRange("health.majorBleedingDamagePerSecond", 2.5D, 0.0D, 100.0D);
+
     public static final ModConfigSpec.IntValue STOMACH_BLACKOUT_INTERVAL_TICKS = BUILDER
             .comment("How often (in ticks) a blacked-out stomach deals damage. 20 ticks = 1 second.")
             .defineInRange("health.stomachBlackoutIntervalTicks", 60, 1, 72000);

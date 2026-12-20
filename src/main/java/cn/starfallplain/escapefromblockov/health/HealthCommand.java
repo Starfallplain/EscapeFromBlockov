@@ -169,7 +169,11 @@ public final class HealthCommand {
         PlayerHealth health = HealthManager.getHealth(player);
         health.setHp(part, hp);
         if (health.isBlackedOut(part)) {
-            health.removeStatus(part, StatusType.WOUND);
+            for (StatusType type : StatusType.values()) {
+                if (type.isWoundOrBleeding()) {
+                    health.removeStatus(part, type);
+                }
+            }
         }
         applyAndSync(player, health);
         String hpText = String.format(Locale.ROOT, "%.1f", health.getHp(part));

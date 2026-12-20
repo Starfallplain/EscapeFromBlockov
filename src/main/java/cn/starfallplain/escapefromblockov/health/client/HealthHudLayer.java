@@ -74,6 +74,8 @@ public final class HealthHudLayer {
     private static final int COLOR_HP_DEAD = 0xFF424242;
 
     private static final int COLOR_WOUND = 0xFFFF5252;
+    private static final int COLOR_MINOR_BLEED = 0xFFFF8A65;
+    private static final int COLOR_MAJOR_BLEED = 0xFFFF1744;
     private static final int COLOR_FRACTURE = 0xFFFFD54F;
     private static final int COLOR_PAIN = 0xFFFF9F43;
 
@@ -231,6 +233,14 @@ public final class HealthHudLayer {
             if (health.hasStatus(part, StatusType.WOUND)) {
                 all.add(new StatusLine(partLabel,
                         Component.translatable(StatusType.WOUND.getTranslationKey()), COLOR_WOUND));
+            }
+            if (health.hasStatus(part, StatusType.MINOR_BLEEDING)) {
+                all.add(new StatusLine(partLabel,
+                        Component.translatable(StatusType.MINOR_BLEEDING.getTranslationKey()), COLOR_MINOR_BLEED));
+            }
+            if (health.hasStatus(part, StatusType.MAJOR_BLEEDING)) {
+                all.add(new StatusLine(partLabel,
+                        Component.translatable(StatusType.MAJOR_BLEEDING.getTranslationKey()), COLOR_MAJOR_BLEED));
             }
             if (health.hasStatus(part, StatusType.FRACTURE)) {
                 all.add(new StatusLine(partLabel,

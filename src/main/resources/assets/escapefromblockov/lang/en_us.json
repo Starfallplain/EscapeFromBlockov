@@ -40,6 +40,8 @@
     "health.escapefromblockov.body_part.short.left_leg": "LL",
     "health.escapefromblockov.body_part.short.right_leg": "RL",
     "health.escapefromblockov.status.wound": "Wound",
+    "health.escapefromblockov.status.minor_bleeding": "Minor Bleeding",
+    "health.escapefromblockov.status.major_bleeding": "Major Bleeding",
     "health.escapefromblockov.status.fracture": "Fracture",
     "health.escapefromblockov.status.pain": "Pain",
 
@@ -63,6 +65,8 @@
     "escapefromblockov.configuration.health.button": "Open",
     "escapefromblockov.configuration.overflowDamageMultiplier": "Overflow Damage Multiplier",
     "escapefromblockov.configuration.woundDamagePerSecond": "Wound Damage Per Second",
+    "escapefromblockov.configuration.minorBleedingDamagePerSecond": "Minor Bleeding Damage Per Second",
+    "escapefromblockov.configuration.majorBleedingDamagePerSecond": "Major Bleeding Damage Per Second",
     "escapefromblockov.configuration.stomachBlackoutIntervalTicks": "Stomach Blackout Damage Interval (ticks)",
     "escapefromblockov.configuration.stomachBlackoutDamage": "Stomach Blackout Damage",
     "escapefromblockov.configuration.painTicksOnFracture": "Pain Duration On Fracture (ticks)",

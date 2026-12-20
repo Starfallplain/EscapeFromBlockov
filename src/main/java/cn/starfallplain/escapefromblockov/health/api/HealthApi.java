@@ -75,6 +75,27 @@ public final class HealthApi {
         return getData(player).hasAnyWound();
     }
 
+    public static boolean hasMinorBleeding(Player player, BodyPart part) {
+        return getData(player).hasMinorBleeding(part);
+    }
+
+    public static boolean hasAnyMinorBleeding(Player player) {
+        return getData(player).hasAnyMinorBleeding();
+    }
+
+    public static boolean hasMajorBleeding(Player player, BodyPart part) {
+        return getData(player).hasMajorBleeding(part);
+    }
+
+    public static boolean hasAnyMajorBleeding(Player player) {
+        return getData(player).hasAnyMajorBleeding();
+    }
+
+    /** 任意部位是否有出血（小出血或大出血，不含创口）。 */
+    public static boolean hasAnyBleeding(Player player) {
+        return getData(player).hasAnyBleeding();
+    }
+
     public static boolean hasFracture(Player player, BodyPart part) {
         return getData(player).hasFracture(part);
     }
@@ -154,7 +175,8 @@ public final class HealthApi {
     /**
      * 为指定部位添加状态。
      * 添加 {@link StatusType#FRACTURE} 时会附带疼痛计时并立即关闭奔跑；
-     * {@link StatusType#WOUND} 不能添加到已黑肢的部位。
+     * 创口/出血类状态（{@link StatusType#WOUND}、{@link StatusType#MINOR_BLEEDING}、{@link StatusType#MAJOR_BLEEDING}）
+     * 不能添加到已黑肢的部位。
      *
      * @return 该状态是否是新添加的（已存在返回 {@code false}，但仍会刷新骨折疼痛等副作用）
      */
@@ -163,7 +185,7 @@ public final class HealthApi {
             return false;
         }
         PlayerHealth health = HealthManager.getHealth(serverPlayer);
-        if (type == StatusType.WOUND && health.isBlackedOut(part)) {
+        if (type.isWoundOrBleeding() && health.isBlackedOut(part)) {
             return false;
         }
         boolean changed = !health.hasStatus(part, type);
