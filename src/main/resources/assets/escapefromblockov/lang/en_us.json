@@ -1,4 +1,16 @@
 {
+    "health.escapefromblockov.drug": "Effects",
+    "health.escapefromblockov.status.damaged": "Damaged",
+    "health.escapefromblockov.drug.pain_relief": "Pain relief",
+    "health.escapefromblockov.drug.regen": "Regen",
+    "health.escapefromblockov.drug.clotting": "Clotting",
+    "health.escapefromblockov.drug.speed": "Speed",
+    "health.escapefromblockov.drug.strength": "Work speed",
+    "health.escapefromblockov.drug.agility": "Jump boost",
+    "health.escapefromblockov.drug.fatigue": "Fatigue",
+    "health.escapefromblockov.drug.slowness": "Slowness",
+    "health.escapefromblockov.drug.resistance": "Resistance",
+
     "item.escapefromblockov.bundle_of_wires": "电线",
     "item.escapefromblockov.usb_adapter": "USB适配器",
     "item.escapefromblockov.gas_analyzer": "气体分析仪",

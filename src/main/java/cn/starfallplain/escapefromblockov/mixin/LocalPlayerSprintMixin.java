@@ -15,7 +15,7 @@ public abstract class LocalPlayerSprintMixin {
     @Inject(method = "canStartSprinting", at = @At("HEAD"), cancellable = true)
     private void escapefromblockov$blockSprintWhenFractured(CallbackInfoReturnable<Boolean> cir) {
         LocalPlayer self = (LocalPlayer) (Object) this;
-        if (self.getData(HealthAttachments.PLAYER_HEALTH.get()).hasFracture()) {
+        if (self.getData(HealthAttachments.PLAYER_HEALTH.get()).blocksSprint()) {
             cir.setReturnValue(false);
         }
     }

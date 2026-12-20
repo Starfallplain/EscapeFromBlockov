@@ -230,6 +230,9 @@ public final class HealthHudLayer {
         List<StatusLine> all = new ArrayList<>();
         for (BodyPart part : BodyPart.all()) {
             Component partLabel = Component.translatable(part.getShortTranslationKey());
+            if (health.isBlackedOut(part)) {
+                all.add(new StatusLine(partLabel, Component.translatable("health.escapefromblockov.status.damaged"), COLOR_FRACTURE));
+            }
             if (health.hasStatus(part, StatusType.WOUND)) {
                 all.add(new StatusLine(partLabel,
                         Component.translatable(StatusType.WOUND.getTranslationKey()), COLOR_WOUND));
@@ -249,6 +252,12 @@ public final class HealthHudLayer {
         }
         if (health.isInPain()) {
             all.add(new StatusLine(null, Component.translatable("health.escapefromblockov.status.pain"), COLOR_PAIN));
+        }
+        for (var entry : health.medication().entries()) {
+            var dose = entry.dose();
+            int seconds = ((dose.active() ? dose.ticks() : dose.delay()) + 19) / 20;
+            all.add(new StatusLine(null, Component.translatable(dose.effect().key())
+                    .append((dose.active() ? " " : " +") + seconds + "s"), dose.active() ? COLOR_HP_TEXT : COLOR_PAIN));
         }
         if (maxLines <= 0) {
             return List.of();

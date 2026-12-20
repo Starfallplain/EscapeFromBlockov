@@ -26,7 +26,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
  * 健康系统服务端核心：
- * 伤害拦截与部位分配、溢出、创口/骨折/疼痛、黑肢惩罚、死亡与同步、ticks 持续伤害。
+ * 伤害拦截与部位分配、溢出、创口/骨折/疼痛、部位损坏惩罚、死亡与同步、ticks 持续伤害。
  */
 @EventBusSubscriber(modid = EscapeFromBlockov.MODID)
 public final class HealthManager {
@@ -127,6 +127,8 @@ public final class HealthManager {
             health.setInvulnerabilityTicks(20);
         }
 
+        amount *= 1 - health.medication().strength(DrugEffect.RESISTANCE) / 100f;
+        if (amount <= 0) return;
         boolean lethal = applyHit(player, health, source, amount, category);
         if (!lethal) {
             applyFeedback(player, source);
@@ -182,10 +184,8 @@ public final class HealthManager {
         }
 
         PlayerHealth health = getHealth(player);
-        boolean changed = false;
-
-        // 骨折时无法奔跑：服务端强制关闭冲刺状态
-        if (health.hasFracture() && player.isSprinting()) {
+        boolean changed = health.medication().tick(health);
+        if (health.blocksSprint() && player.isSprinting()) {
             player.setSprinting(false);
         }
 
@@ -211,7 +211,7 @@ public final class HealthManager {
             }
         }
 
-        // 胃部黑肢：周期性掉血（溢出的 70% 会打到胸部），未来能量/水分系统的扩展点也在这里
+        // 胃部部位损坏：周期性掉血（溢出的 70% 会打到胸部），未来能量/水分系统的扩展点也在这里
         if (health.isBlackedOut(BodyPart.STOMACH)) {
             health.setStomachTimer(health.getStomachTimer() + 1);
             if (health.getStomachTimer() >= Config.STOMACH_BLACKOUT_INTERVAL_TICKS.get()) {
@@ -228,6 +228,7 @@ public final class HealthManager {
 
         applyPenalties(player, health);
         if (changed) {
+            applyVanillaHealth(player, health);
             sync(player);
         }
     }
@@ -291,7 +292,9 @@ public final class HealthManager {
             case OTHER -> 0.03F;
             default -> 0.0F;
         };
-        if (random.nextFloat() < majorBleedingChance) {
+        if (health.medication().strength(DrugEffect.CLOTTING) > 0) {
+            // 只预防新出血，骨折和创口仍独立投掷。
+        } else if (random.nextFloat() < majorBleedingChance) {
             health.addStatus(part, StatusType.MAJOR_BLEEDING);
         } else {
             float minorBleedingChance = switch (category) {
@@ -462,7 +465,7 @@ public final class HealthManager {
 
     /**
      * 公共 API / 内部持续伤害使用的底层入口：
-     * 直接对指定部位造成伤害，正常处理溢出到胸部、黑肢清除创口、头/胸致死与原版血条/惩罚同步。
+     * 直接对指定部位造成伤害，正常处理溢出到胸部、部位损坏清除创口、头/胸致死与原版血条/惩罚同步。
      * 不会掷随机创口或骨折；如需附加状态请调用 {@code HealthApi.addStatus}。
      */
     public static DamageResult damagePartDirect(ServerPlayer player, BodyPart part, float amount, DamageSource source) {
@@ -543,6 +546,7 @@ public final class HealthManager {
         int fracturedLegs = health.countFracturedLegs();
         int fracturedArms = health.countFracturedArms();
         boolean pain = health.isInPain();
+        Medication meds = health.medication();
 
         double movementPenalty = blackedLegs * Config.BLACKOUT_LEG_MOVEMENT_PENALTY.get()
                 + fracturedLegs * Config.FRACTURE_LEG_MOVEMENT_PENALTY.get()
@@ -555,10 +559,11 @@ public final class HealthManager {
         double attackPenalty = blackedArms * Config.BLACKOUT_ARM_ATTACK_SPEED_PENALTY.get()
                 + (pain ? Config.PAIN_WORK_PENALTY.get() : 0.0D);
 
-        setPenalty(player, Attributes.MOVEMENT_SPEED, SPEED_MODIFIER_ID, movementPenalty);
-        setPenalty(player, Attributes.JUMP_STRENGTH, JUMP_MODIFIER_ID, jumpPenalty);
-        setPenalty(player, Attributes.BLOCK_BREAK_SPEED, BREAK_MODIFIER_ID, breakPenalty);
-        setPenalty(player, Attributes.ATTACK_SPEED, ATTACK_MODIFIER_ID, attackPenalty);
+        setPenalty(player, Attributes.MOVEMENT_SPEED, SPEED_MODIFIER_ID, movementPenalty
+                + (meds.strength(DrugEffect.SLOWNESS) - meds.strength(DrugEffect.SPEED)) / 100.0);
+        setPenalty(player, Attributes.JUMP_STRENGTH, JUMP_MODIFIER_ID, jumpPenalty - meds.strength(DrugEffect.AGILITY) / 100.0);
+        setPenalty(player, Attributes.BLOCK_BREAK_SPEED, BREAK_MODIFIER_ID, breakPenalty + (meds.strength(DrugEffect.FATIGUE) - meds.strength(DrugEffect.STRENGTH)) / 100.0);
+        setPenalty(player, Attributes.ATTACK_SPEED, ATTACK_MODIFIER_ID, attackPenalty + (meds.strength(DrugEffect.FATIGUE) - meds.strength(DrugEffect.STRENGTH)) / 100.0);
     }
 
     public static void clearPenalties(ServerPlayer player) {
@@ -573,9 +578,9 @@ public final class HealthManager {
         if (instance == null) {
             return;
         }
-        double clamped = -Math.min(Math.max(penalty, 0.0D), 0.95D);
+        double clamped = -Math.min(Math.max(penalty, -1.0D), 0.95D);
         AttributeModifier existing = instance.getModifier(id);
-        if (clamped >= -0.0001D) {
+        if (Math.abs(clamped) < 0.0001D) {
             if (existing != null) {
                 instance.removeModifier(id);
             }

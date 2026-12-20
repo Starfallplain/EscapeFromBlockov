@@ -3,6 +3,8 @@ package cn.starfallplain.escapefromblockov.health;
 import cn.starfallplain.escapefromblockov.Config;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import cn.starfallplain.escapefromblockov.health.api.HealthApi;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -43,6 +45,23 @@ public final class HealthCommand {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbhealth")
                 .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("effect")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggest(builder, Arrays.stream(DrugEffect.values())
+                                        .map(e -> e.name().toLowerCase(Locale.ROOT)).toList()))
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 3600))
+                                        .executes(ctx -> {
+                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                            String id = StringArgumentType.getString(ctx, "id");
+                                            int seconds = IntegerArgumentType.getInteger(ctx, "seconds");
+                                            for (DrugEffect effect : DrugEffect.values()) {
+                                                if (!effect.name().equalsIgnoreCase(id)) continue;
+                                                if (seconds == 0) HealthApi.removeEffect(player, effect);
+                                                else HealthApi.applyEffect(player, new DrugEffect.Dose(effect, 1, 20 * seconds, 0), "command");
+                                                return show(ctx.getSource());
+                                            }
+                                            return 0;
+                                        }))))
                 .then(Commands.literal("get")
                         .executes(ctx -> show(ctx.getSource())))
                 .then(Commands.literal("reset")
@@ -119,6 +138,7 @@ public final class HealthCommand {
                 builder.append(statuses);
             }
         }
+        builder.append(" effects=").append(health.medication().entries());
         builder.append(" pain=").append(health.isInPain());
         builder.append(" painTicks=").append(health.getPainTicks());
         String data = builder.toString();

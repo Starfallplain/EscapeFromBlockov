@@ -2,6 +2,7 @@ package cn.starfallplain.escapefromblockov.health.api;
 
 import cn.starfallplain.escapefromblockov.Config;
 import cn.starfallplain.escapefromblockov.health.BodyPart;
+import cn.starfallplain.escapefromblockov.health.DrugEffect;
 import cn.starfallplain.escapefromblockov.health.HealthManager;
 import cn.starfallplain.escapefromblockov.health.PlayerHealth;
 import cn.starfallplain.escapefromblockov.health.StatusType;
@@ -20,6 +21,24 @@ import net.minecraft.world.entity.player.Player;
  */
 public final class HealthApi {
     private HealthApi() {}
+
+    public static int effectStrength(Player player, DrugEffect effect) {
+        return getData(player).medication().strength(effect);
+    }
+
+    public static boolean applyEffect(ServerPlayer player, DrugEffect.Dose dose, String source) {
+        PlayerHealth health = getData(player);
+        if (player.isDeadOrDying() || !health.medication().apply(dose, source)) return false;
+        HealthManager.syncDerived(player, health);
+        return true;
+    }
+
+    public static boolean removeEffect(ServerPlayer player, DrugEffect effect) {
+        PlayerHealth health = getData(player);
+        if (!health.medication().remove(effect)) return false;
+        HealthManager.syncDerived(player, health);
+        return true;
+    }
 
     // ================================================================ 读取（双端可用）
 
@@ -192,7 +211,7 @@ public final class HealthApi {
         health.addStatus(part, type);
         if (type == StatusType.FRACTURE) {
             health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
-            serverPlayer.setSprinting(false);
+            if (health.blocksSprint()) serverPlayer.setSprinting(false);
         }
         HealthManager.syncDerived(serverPlayer, health);
         return changed;

@@ -21,6 +21,15 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     private final float[] hp = new float[PART_COUNT];
     private final int[] statusMasks = new int[STATUS_COUNT];
     private int painTicks;
+    private final Medication medication = new Medication();
+
+    public Medication medication() {
+        return medication;
+    }
+
+    public boolean blocksSprint() {
+        return (hasFracture() || countBlackedLegs() > 0) && medication.strength(DrugEffect.PAIN_RELIEF) == 0;
+    }
 
     // 运行时字段
     private int invulnerabilityTicks;
@@ -43,6 +52,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         }
         Arrays.fill(this.statusMasks, 0);
         this.painTicks = 0;
+        medication.clear();
         this.invulnerabilityTicks = 0;
         this.lastDamage = 0.0F;
         this.bleedTimer = 0;
@@ -231,7 +241,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         return this.hasStatus(part, StatusType.FRACTURE);
     }
 
-    // ---------------------------------------------------------------- 黑肢统计
+    // ---------------------------------------------------------------- 部位损坏统计
 
     public int countBlackedArms() {
         int count = 0;
@@ -277,12 +287,16 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         }
     }
 
-    /** 黑肢本身也会持续引发疼痛。 */
+    /** 部位损坏本身也会持续引发疼痛。 */
     public boolean hasBlackoutPainSource() {
         return this.countBlackedArms() > 0 || this.countBlackedLegs() > 0 || this.isBlackedOut(BodyPart.STOMACH);
     }
 
     public boolean isInPain() {
+        return medication.strength(DrugEffect.PAIN_RELIEF) == 0 && hasPainSource();
+    }
+
+    public boolean hasPainSource() {
         return this.painTicks > 0 || this.hasFracture() || this.hasBlackoutPainSource();
     }
 
@@ -358,6 +372,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             tag.putInt("status_" + type.getId(), this.statusMasks[type.ordinal()]);
         }
         tag.putInt("pain_ticks", this.painTicks);
+        tag.put("medication", medication.save());
         return tag;
     }
 
@@ -379,6 +394,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         if (tag.contains("pain_ticks")) {
             this.painTicks = tag.getInt("pain_ticks");
         }
+        medication.load(tag.getCompound("medication"));
         this.sanitize();
     }
 
@@ -393,6 +409,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             buf.writeInt(this.statusMasks[type.ordinal()]);
         }
         buf.writeInt(this.painTicks);
+        buf.writeNbt(medication.save());
     }
 
     private static PlayerHealth read(RegistryFriendlyByteBuf buf) {
@@ -404,6 +421,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             health.statusMasks[type.ordinal()] = buf.readInt();
         }
         health.painTicks = buf.readInt();
+        health.medication.load(buf.readNbt());
         health.sanitize();
         return health;
     }
