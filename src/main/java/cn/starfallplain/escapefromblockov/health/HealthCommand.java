@@ -135,7 +135,7 @@ public final class HealthCommand {
                 builder.append(' ');
             }
             builder.append(part.getId()).append('=')
-                    .append(String.format(Locale.ROOT, "%.1f/%.0f", health.getHp(part), part.getMaxHp()));
+                    .append(String.format(Locale.ROOT, "%.1f/%.0f", health.getHp(part), health.getMaxHp(part)));
             List<String> statuses = new ArrayList<>();
             for (StatusType type : StatusType.values()) {
                 if (health.hasStatus(part, type)) {
@@ -167,7 +167,7 @@ public final class HealthCommand {
         ServerPlayer player = source.getPlayerOrException();
         PlayerHealth health = HealthManager.getHealth(player);
         for (BodyPart part : BodyPart.all()) {
-            health.healPart(part, part.getMaxHp());
+            health.healPart(part, health.getMaxHp(part));
         }
         applyAndSync(player, health);
         source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "heal_all"), false);
@@ -181,7 +181,7 @@ public final class HealthCommand {
             return unknownPart(source, partId);
         }
         PlayerHealth health = HealthManager.getHealth(player);
-        health.healPart(part, part.getMaxHp());
+        health.healPart(part, health.getMaxHp(part));
         applyAndSync(player, health);
         Component label = Component.translatable(part.getShortTranslationKey());
         source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "heal_part", label), false);

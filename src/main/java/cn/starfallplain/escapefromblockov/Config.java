@@ -11,6 +11,14 @@ public class Config {
             .comment("Multiplier applied to damage that overflows from a blacked-out body part onto the thorax.")
             .defineInRange("health.overflowDamageMultiplier", 0.7D, 0.0D, 10.0D);
 
+    public static final ModConfigSpec.DoubleValue FALL_LEG_OVERFLOW_MULTIPLIER = BUILDER
+            .comment("Fraction of leg overflow that reaches the stomach during fall damage.")
+            .defineInRange("health.fallLegOverflowMultiplier", 0.7D, 0.0D, 10.0D);
+
+    public static final ModConfigSpec.DoubleValue FALL_STOMACH_OVERFLOW_MULTIPLIER = BUILDER
+            .comment("Fraction of stomach overflow that reaches the thorax during fall damage.")
+            .defineInRange("health.fallStomachOverflowMultiplier", 0.8D, 0.0D, 10.0D);
+
     public static final ModConfigSpec.DoubleValue WOUND_DAMAGE_PER_SECOND = BUILDER
             .comment("Damage per second dealt to a body part that has a wound.")
             .defineInRange("health.woundDamagePerSecond", 0.5D, 0.0D, 100.0D);

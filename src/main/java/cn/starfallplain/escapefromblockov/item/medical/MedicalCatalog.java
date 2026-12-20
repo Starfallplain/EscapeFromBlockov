@@ -61,7 +61,7 @@ public record MedicalCatalog(String id, String model, int ticks, int capacity, T
             // 手术包与夹板
             entry("cms", "surgery", 160, 5, surgery(15, false),
                     "2x1", 16000, 8000, 14688, 0.40f, 20),
-            entry("surv12", "surgery", 220, 8, surgery(25, true),
+            entry("surv12", "surgery", 220, 8, surgery(8, true),
                     "3x1", 95000, 31667, 29376, 1.20f, 20),
             entry("splint", "splint", 45, 1, splintOnly(),
                     "1x1", 4288, 4288, 1210, 0.17f, 20),
@@ -124,15 +124,15 @@ public record MedicalCatalog(String id, String model, int ticks, int capacity, T
     }
 
     private static Treatment majorOnly() {
-        return new Treatment(0, 0, Map.of(MAJOR_BLEEDING, 0), List.of());
+        return new Treatment(0, 0, Map.of(MAJOR_BLEEDING, 0), List.of(), 0);
     }
 
     private static Treatment bleedOnly() {
-        return new Treatment(0, 0, Map.of(MAJOR_BLEEDING, 0, MINOR_BLEEDING, 0), List.of());
+        return new Treatment(0, 0, Map.of(MAJOR_BLEEDING, 0, MINOR_BLEEDING, 0), List.of(), 0);
     }
 
     private static Treatment bandage(int hp, int minorCost) {
-        return new Treatment(hp, 0, Map.of(WOUND, 5, MINOR_BLEEDING, minorCost), List.of());
+        return new Treatment(hp, 0, Map.of(WOUND, 5, MINOR_BLEEDING, minorCost), List.of(), 0);
     }
 
     private static Treatment kit(int hp, int majorCost, int minorCost) {
@@ -145,19 +145,19 @@ public record MedicalCatalog(String id, String model, int ticks, int capacity, T
         fees.put(MINOR_BLEEDING, minorCost);
         if (majorCost > 0) fees.put(MAJOR_BLEEDING, majorCost);
         if (fractureCost > 0) fees.put(FRACTURE, fractureCost);
-        return new Treatment(hp, 0, fees, List.of());
+        return new Treatment(hp, 0, fees, List.of(), 0);
     }
 
-    private static Treatment surgery(int hp, boolean splint) {
-        return new Treatment(0, hp, splint ? Map.of(FRACTURE, 0) : Map.of(), List.of());
+    private static Treatment surgery(int maxHpPenalty, boolean splint) {
+        return new Treatment(0, 1, splint ? Map.of(FRACTURE, 0) : Map.of(), List.of(), maxHpPenalty);
     }
 
     private static Treatment splintOnly() {
-        return new Treatment(0, 0, Map.of(FRACTURE, 0), List.of());
+        return new Treatment(0, 0, Map.of(FRACTURE, 0), List.of(), 0);
     }
 
     private static Treatment inject(Dose... doses) {
-        return new Treatment(0, 0, Map.of(), List.of(doses));
+        return new Treatment(0, 0, Map.of(), List.of(doses), 0);
     }
 
     private static Dose dose(DrugEffect effect, int strength, int seconds) {

@@ -77,7 +77,7 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 ### 2.3 `PlayerHealth`（附件数据）
 
 - 附件注册 id：`escapefromblockov:player_health`（`HealthAttachments.PLAYER_HEALTH`，NeoForge `AttachmentType`，自动存档并同步）。
-- 持久化 NBT 键：`hp_<partId>`、`status_<statusId>`（位图）、`pain_ticks`。
+- 持久化 NBT 键：`hp_<partId>`、`max_hp_penalty_<partId>`、`status_<statusId>`（位图）、`pain_ticks`。
 - 限时药效保存在 `medication` 子标签中，记录效果、强度、剩余 tick、延迟 tick 与来源；同种效果取强、刷新时长，不叠加倍率。
 - 运行时字段（不存档、不同步）：无敌帧 `invulnerabilityTicks` / `lastDamage`、创口/出血计时 `bleedTimer`、胃部计时 `stomachTimer`、待结算摔落 `pendingFallDistance` / `pendingFallMultiplier`。
 - 读取可直接用 `HealthApi`；**不要直接改 `PlayerHealth` 再指望自动生效**——写入请走 `HealthApi`。
@@ -109,7 +109,7 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
   - 小出血（未掷中大出血时）：`PROJECTILE 30%`、`EXPLOSION 25%`、`MELEE 25%`、`OTHER 8%`。
   - 同一击的大出血/小出血互斥；`FIRE` / `FALL` / `ENVIRONMENTAL` 为 0。
 - 持续掉血：每秒（20 tick）对每个部位累加其 `WOUND` / `MINOR_BLEEDING` / `MAJOR_BLEEDING` 对应每秒伤害，经 `damagePartDirect` 正常结算溢出/致死/同步。
-- 骨折概率（仅四肢）：`EXPLOSION 25%`、`MELEE`（≥8 伤害 10%）、其他 0；`FALL` 由摔落公式确定性处理。
+- 骨折概率（仅四肢）：`EXPLOSION 45%`、`MELEE`（≥8 伤害 25%，4~8 伤害 10%）、其他 0；`FALL` 使用独立的摔落骨折概率。
 - 创口/出血不影响疼痛计时；骨折会 `addPainTicks(painTicksOnFracture)`（默认 300 tick）。
 
 ### 3.4 摔落伤害（确定性公式）
@@ -118,9 +118,11 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 - 每腿伤害 `fallDamagePerLeg(distance, multiplier, fallback)`：
   - `distance < 5`：0（5 格以下不掉血）；若拿不到距离信息则退回事件原版数值。
   - `distance >= 5` 且 `<= 10`：`(65 + (distance - 10) × 10) × multiplier`；即 5 格 15/腿、6 格 25、7 格 35、8 格 45、9 格 55、**10 格 65/腿（正好等于腿最大生命 -> 双腿归零断腿并骨折）**。
-  - `distance > 10`：`(65 + (distance - 10) × 6.5) × multiplier`；满血时 19 格每条腿 123.5（胸部溢出合计 81.9，剩约 3.1），**20 格每条腿 130（胸部溢出合计 91，必死）**。
+  - `distance > 10`：`(65 + (distance - 10) × 6.5) × multiplier`。默认倍率下 20 格每条腿 130，双腿共溢出 130。
   - 距离在 `10 - 0.05` 以上且倍率 ≥ 0.999 时保证基础伤害不低于 65，抵消浮点误差。
-- **两条腿同时扣相同伤害**，各自溢出部分分别按 70% 转嫁胸部（正常溢出规则）；每腿受伤 ≥ 腿最大生命（65）时给该腿加 `FRACTURE` 并加骨折疼痛。
+- **两条腿同时扣相同伤害**，腿部溢出先按 `fallLegOverflowMultiplier`（默认 70%）进入胃部，胃部溢出再按 `fallStomachOverflowMultiplier`（默认 80%）进入胸部。
+- 双腿独立判定骨折，概率随实际伤害提高。普通地面每腿 5 格约 10%，9 格约 82%，10 格起 100%。干草块等缓冲落点会同时降低伤害与骨折概率。任一条腿骨折会附加疼痛计时。
+- 满血 20 格摔落可存活，约 30 格才会因逐级溢出而死亡；默认数值下 20 格后胸部约剩 68.2 HP。
 - 摔落伤害不参与普通无敌帧结算。
 
 ### 3.5 属性惩罚（`applyPenalties`，`ADD_MULTIPLIED_TOTAL` 临时修饰符）
@@ -169,9 +171,11 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 | --- | --- | --- |
 | `getData(Player)` | `PlayerHealth` | 直接数据对象，只读用途 |
 | `getPartHp(Player, BodyPart)` | `float` | 当前部位血量 |
-| `getPartMaxHp(BodyPart)` | `float` | 部位最大血量（来自枚举） |
+| `getPartMaxHp(BodyPart)` | `float` | 部位基础最大血量（来自枚举） |
+| `getPartMaxHp(Player, BodyPart)` | `float` | 当前有效最大血量（扣除上限损失） |
+| `getPartMaxHpPenalty(Player, BodyPart)` | `float` | 永久上限损失 |
 | `getTotalHp(Player)` | `float` | 7 部位总当前血量 |
-| `getTotalMaxHp()` | `float` | 总最大血量（440） |
+| `getTotalMaxHp()` / `getTotalMaxHp(Player)` | `float` | 基础总最大血量 / 当前有效总最大血量 |
 | `getHealthRatio(Player)` | `float` | 总血量比例 0~1 |
 | `isBlackedOut(Player, BodyPart)` | `boolean` | 部位血量 ≤ 0 |
 | `isVitalPartDead(Player)` | `boolean` | 头或胸 ≤ 0 |
@@ -201,6 +205,8 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 | `addPainTicks(Player, int ticks)` | `boolean` | 延长临时疼痛计时（取 max） |
 | `clearPain(Player)` | `boolean` | 清空临时疼痛计时（骨折/损坏派生疼痛仍存在） |
 | `applyFallDamage(Player, float distanceBlocks)` | `boolean` | 按摔落格数直接结算双腿摔落（倍率 1.0）；返回是否致死 |
+| `reduceMaxHp(Player, BodyPart, float amount)` | `float` | 永久扣除部位血量上限，返回实际扣除值；最低保留 1 |
+| `restoreMaxHp(Player, BodyPart, float amount)` | `float` | 恢复部位血量上限，返回实际恢复值；不会超过基础上限 |
 | `sync(Player)` | `void` | 强制刷新原版血条比例、惩罚并同步客户端 |
 | `treat(ServerPlayer, Treatment, BodyPart, int available, String source)` | `Treatment.Result` | 服务端一次性结算治疗、扣费并同步；失败返回 `Treatment.NONE` |
 | `applyEffect(ServerPlayer, DrugEffect.Dose, String source)` | `boolean` | 施加或刷新限时药效并同步 |
@@ -215,9 +221,11 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 
 ### 4.3 医疗用品使用与查看
 
-- `Treatment(heal, repair, fees, doses)` 描述一次使用：`heal` 为普通回血上限，`repair` 只处理已损坏的非致命部位，`fees` 为清除各状态的消耗，`doses` 为全身药效。
+- `Treatment(heal, repair, fees, doses, maxHpPenalty)` 描述一次使用：`heal` 为普通回血上限，`repair > 0` 表示手术，`fees` 为清除各状态的消耗，`doses` 为全身药效，`maxHpPenalty` 为手术后永久扣除的血量上限。
 - `Treatment.preview(PlayerHealth, BodyPart target, int available)` 不修改数据。`target == null` 时按「大出血 → 小出血 → 创口 → 骨折」优先级与最低血量比例自动选点；显式指定目标失效时不会偷偷改成自动目标。
 - `HealthApi.treat` 只在服务端结算，负责扣治疗点/次数、清除状态、回血、施加药效和 `syncDerived`。`ItemUseApi` 在开始时校验并锁定目标，完成时重新检查同一物品、槽位、时长与余量。
+- 所有手术包使用后将目标部位当前血量设为 1，并扣除 `maxHpPenalty`：CMS 扣 15 上限，Surv12 扣 8 上限。`HealthApi.restoreMaxHp` 可用于后续恢复上限。
+- 物品栏左侧健康面板支持将医疗用品拖到对应部位直接快捷使用；右键物品仍可打开部位选择菜单。
 - 医疗用品定义集中在 `item/medical/MedicalCatalog.java`：ID、名称、占格、价格、重量、解锁等级与仓库根目录 `Medicine.csv` 对齐；运行时不读取 CSV。
 - `ItemInspectApi` 统一生成只读详情；`MedicalItem` 提供医疗品详情，其他物品可从 `Items.csv` 读取类别、价格和稀有度。
 
@@ -228,6 +236,8 @@ HealthApi.removeEffect(serverPlayer, DrugEffect.PAIN_RELIEF);
 | 配置键（`health.` 后） | 默认 | 说明 |
 | --- | --- | --- |
 | `overflowDamageMultiplier` | 0.7 | 非致命部位溢出伤害转嫁胸部的倍率 |
+| `fallLegOverflowMultiplier` | 0.7 | 摔落时腿部溢出进入胃部的比例 |
+| `fallStomachOverflowMultiplier` | 0.8 | 摔落时胃部溢出进入胸部的比例 |
 | `woundDamagePerSecond` | 0.5 | 创口每秒伤害 |
 | `minorBleedingDamagePerSecond` | 1.0 | 小出血每秒伤害 |
 | `majorBleedingDamagePerSecond` | 2.5 | 大出血每秒伤害 |

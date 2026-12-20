@@ -177,6 +177,27 @@ public final class HealthHudLayer {
         }
     }
 
+    /** 将物品栏界面中的鼠标位置映射到左侧健康面板的人体部位，用于拖拽快捷使用。 */
+    public static BodyPart partAt(AbstractContainerScreen<?> screen, double mouseX, double mouseY) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.options.hideGui || minecraft.player.isSpectator()) {
+            return null;
+        }
+        int panelX = Math.max(2 - screen.getGuiLeft(), -(DETAIL_PANEL_WIDTH + DETAIL_PANEL_GAP));
+        int figureX = panelX + (DETAIL_PANEL_WIDTH - FIGURE_WIDTH) / 2;
+        int figureY = PADDING + HEADER_HEIGHT;
+        double localX = mouseX - screen.getGuiLeft();
+        double localY = mouseY - screen.getGuiTop();
+        for (BodyPart part : BodyPart.all()) {
+            int[] rect = partRect(part, figureX, figureY);
+            if (localX >= rect[0] - 1 && localX < rect[0] + rect[2] + 1
+                    && localY >= rect[1] - 1 && localY < rect[1] + rect[3] + 1) {
+                return part;
+            }
+        }
+        return null;
+    }
+
     private static void drawFigure(GuiGraphics graphics, Font font, PlayerHealth health, int figureX, int figureY, boolean detailed) {
         for (BodyPart part : BodyPart.all()) {
             drawPart(graphics, font, health, part, figureX, figureY, detailed);
@@ -192,7 +213,7 @@ public final class HealthHudLayer {
         int rh = rect[3];
 
         boolean blackedOut = health.isBlackedOut(part);
-        float ratio = Math.max(0.0F, Math.min(1.0F, health.getHp(part) / part.getMaxHp()));
+        float ratio = Math.max(0.0F, Math.min(1.0F, health.getHp(part) / health.getMaxHp(part)));
 
         // 1 像素深色描边 + 部位颜色填充
         graphics.fill(rx - 1, ry - 1, rx + rw + 1, ry + rh + 1, COLOR_PART_OUTLINE);
@@ -248,6 +269,10 @@ public final class HealthHudLayer {
             if (health.hasStatus(part, StatusType.FRACTURE)) {
                 all.add(new StatusLine(partLabel,
                         Component.translatable(StatusType.FRACTURE.getTranslationKey()), COLOR_FRACTURE));
+            }
+            if (health.getMaxHpPenalty(part) > 0.0F) {
+                all.add(new StatusLine(partLabel, Component.translatable("health.escapefromblockov.hud.max_hp",
+                        (int) Math.ceil(health.getMaxHp(part)), (int) part.getMaxHp()), COLOR_FRACTURE));
             }
         }
         if (health.isInPain()) {

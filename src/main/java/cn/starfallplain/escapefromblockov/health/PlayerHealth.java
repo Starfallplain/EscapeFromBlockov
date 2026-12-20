@@ -19,6 +19,8 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     private static final int STATUS_COUNT = StatusType.values().length;
 
     private final float[] hp = new float[PART_COUNT];
+    /** 永久性上限损失；有效上限 = 基础上限 - 该值，最低为 1。 */
+    private final float[] maxHpPenalty = new float[PART_COUNT];
     private final int[] statusMasks = new int[STATUS_COUNT];
     private int painTicks;
     private final Medication medication = new Medication();
@@ -48,6 +50,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     /** 恢复满血并清空全部状态。 */
     public void reset() {
         for (BodyPart part : BodyPart.all()) {
+            this.maxHpPenalty[part.ordinal()] = 0.0F;
             this.hp[part.ordinal()] = part.getMaxHp();
         }
         Arrays.fill(this.statusMasks, 0);
@@ -64,11 +67,18 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     /** 修正非法数值（例如读档或网络同步异常时）。 */
     public void sanitize() {
         for (BodyPart part : BodyPart.all()) {
+            float penalty = this.maxHpPenalty[part.ordinal()];
+            if (Float.isNaN(penalty) || penalty < 0.0F) {
+                penalty = 0.0F;
+            }
+            this.maxHpPenalty[part.ordinal()] = Math.min(part.getMaxHp() - 1.0F, penalty);
+        }
+        for (BodyPart part : BodyPart.all()) {
             float value = this.hp[part.ordinal()];
             if (Float.isNaN(value)) {
                 value = 0.0F;
             }
-            this.hp[part.ordinal()] = Math.max(0.0F, Math.min(part.getMaxHp(), value));
+            this.hp[part.ordinal()] = Math.max(0.0F, Math.min(getMaxHp(part), value));
         }
         for (int i = 0; i < STATUS_COUNT; i++) {
             this.statusMasks[i] &= VALID_PART_MASK;
@@ -87,11 +97,47 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         return this.hp[part.ordinal()];
     }
 
+    /** 当前有效血量上限（已扣除手术等造成的永久上限损失）。 */
+    public float getMaxHp(BodyPart part) {
+        return Math.max(1.0F, part.getMaxHp() - this.maxHpPenalty[part.ordinal()]);
+    }
+
+    public float getMaxHpPenalty(BodyPart part) {
+        return this.maxHpPenalty[part.ordinal()];
+    }
+
+    /** 扣除部位血量上限，返回实际减少的上限。上限不会低于 1。 */
+    public float reduceMaxHp(BodyPart part, float amount) {
+        if (!Float.isFinite(amount) || amount <= 0.0F) {
+            return 0.0F;
+        }
+        float before = getMaxHp(part);
+        float maxPenalty = part.getMaxHp() - 1.0F;
+        this.maxHpPenalty[part.ordinal()] = Math.min(maxPenalty,
+                this.maxHpPenalty[part.ordinal()] + amount);
+        float after = getMaxHp(part);
+        if (this.hp[part.ordinal()] > after) {
+            this.hp[part.ordinal()] = after;
+        }
+        return before - after;
+    }
+
+    /** 恢复部位血量上限，返回实际恢复的上限；不会超过基础上限。 */
+    public float restoreMaxHp(BodyPart part, float amount) {
+        if (!Float.isFinite(amount) || amount <= 0.0F) {
+            return 0.0F;
+        }
+        float before = getMaxHp(part);
+        this.maxHpPenalty[part.ordinal()] = Math.max(0.0F,
+                this.maxHpPenalty[part.ordinal()] - amount);
+        return getMaxHp(part) - before;
+    }
+
     public void setHp(BodyPart part, float value) {
         if (Float.isNaN(value)) {
             value = 0.0F;
         }
-        this.hp[part.ordinal()] = Math.max(0.0F, Math.min(part.getMaxHp(), value));
+        this.hp[part.ordinal()] = Math.max(0.0F, Math.min(getMaxHp(part), value));
     }
 
     /**
@@ -118,7 +164,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             return;
         }
         int index = part.ordinal();
-        this.hp[index] = Math.min(part.getMaxHp(), this.hp[index] + amount);
+        this.hp[index] = Math.min(getMaxHp(part), this.hp[index] + amount);
     }
 
     public boolean isBlackedOut(BodyPart part) {
@@ -140,7 +186,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     public float getTotalMaxHp() {
         float total = 0.0F;
         for (BodyPart part : BodyPart.all()) {
-            total += part.getMaxHp();
+            total += getMaxHp(part);
         }
         return total;
     }
@@ -367,6 +413,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         CompoundTag tag = new CompoundTag();
         for (BodyPart part : BodyPart.all()) {
             tag.putFloat("hp_" + part.getId(), this.hp[part.ordinal()]);
+            tag.putFloat("max_hp_penalty_" + part.getId(), this.maxHpPenalty[part.ordinal()]);
         }
         for (StatusType type : StatusType.values()) {
             tag.putInt("status_" + type.getId(), this.statusMasks[type.ordinal()]);
@@ -383,6 +430,10 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             String key = "hp_" + part.getId();
             if (tag.contains(key)) {
                 this.hp[part.ordinal()] = tag.getFloat(key);
+            }
+            String penaltyKey = "max_hp_penalty_" + part.getId();
+            if (tag.contains(penaltyKey)) {
+                this.maxHpPenalty[part.ordinal()] = tag.getFloat(penaltyKey);
             }
         }
         for (StatusType type : StatusType.values()) {
@@ -404,6 +455,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     private void write(RegistryFriendlyByteBuf buf) {
         for (BodyPart part : BodyPart.all()) {
             buf.writeFloat(this.hp[part.ordinal()]);
+            buf.writeFloat(this.maxHpPenalty[part.ordinal()]);
         }
         for (StatusType type : StatusType.values()) {
             buf.writeInt(this.statusMasks[type.ordinal()]);
@@ -416,6 +468,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         PlayerHealth health = new PlayerHealth();
         for (BodyPart part : BodyPart.all()) {
             health.hp[part.ordinal()] = buf.readFloat();
+            health.maxHpPenalty[part.ordinal()] = buf.readFloat();
         }
         for (StatusType type : StatusType.values()) {
             health.statusMasks[type.ordinal()] = buf.readInt();

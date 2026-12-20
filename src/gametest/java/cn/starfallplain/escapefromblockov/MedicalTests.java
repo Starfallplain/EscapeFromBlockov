@@ -61,8 +61,10 @@ public final class MedicalTests {
         test.assertTrue(auto.part() == LEFT_LEG && auto.cost() == 45 && auto.removed().size() == 2, "triage");
         test.assertTrue(!kit.preview(health, RIGHT_ARM, 45).valid(), "no ordinary repair");
         test.assertTrue(kit.preview(health, LEFT_ARM, 3).restored() == 3, "last points");
-        test.assertTrue(find("cms").treatment().preview(health, RIGHT_ARM, 1).restored() == 15, "cms");
-        test.assertTrue(find("surv12").treatment().preview(health, RIGHT_ARM, 1).restored() == 25, "surv12");
+        test.assertTrue(find("cms").treatment().preview(health, RIGHT_ARM, 1).restored() == 1
+                && find("cms").treatment().maxHpPenalty() == 15, "cms");
+        test.assertTrue(find("surv12").treatment().preview(health, RIGHT_ARM, 1).restored() == 1
+                && find("surv12").treatment().maxHpPenalty() == 8, "surv12");
         test.assertTrue(health.getHp(LEFT_ARM) == 1 && health.hasWound(LEFT_LEG), "preview mutated state");
         test.succeed();
     }
@@ -120,6 +122,47 @@ public final class MedicalTests {
         var splintPreview = HealthApi.preview(player, splint.treatment(), RIGHT_ARM, 1);
         test.assertTrue(splintPreview.valid() && splintPreview.removed().equals(List.of(FRACTURE))
                 && splintPreview.cost() == 1, "splint fracture");
+
+        HealthApi.damagePart(player, LEFT_ARM, 60.0F, null);
+        var cmsResult = HealthApi.treat(player, find("cms").treatment(), LEFT_ARM, 1, "cms");
+        test.assertTrue(cmsResult.valid() && HealthApi.getPartHp(player, LEFT_ARM) == 1.0F
+                && HealthApi.getPartMaxHp(player, LEFT_ARM) == 45.0F
+                && HealthApi.getPartMaxHpPenalty(player, LEFT_ARM) == 15.0F, "cms sets 1 hp and lowers cap");
+        test.assertTrue(HealthApi.restoreMaxHp(player, LEFT_ARM, 10.0F) == 10.0F
+                && HealthApi.getPartMaxHp(player, LEFT_ARM) == 55.0F, "restore max hp api");
+
+        HealthApi.damagePart(player, RIGHT_LEG, 65.0F, null);
+        HealthApi.addStatus(player, RIGHT_LEG, FRACTURE);
+        var survResult = HealthApi.treat(player, find("surv12").treatment(), RIGHT_LEG, 1, "surv12");
+        test.assertTrue(survResult.valid() && HealthApi.getPartHp(player, RIGHT_LEG) == 1.0F
+                && HealthApi.getPartMaxHp(player, RIGHT_LEG) == 57.0F
+                && !HealthApi.hasFracture(player, RIGHT_LEG), "surv12 repairs fracture and lowers cap");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void fallRules(GameTestHelper test) {
+        test.assertTrue(HealthManager.fallDamagePerLeg(0, 1, 12) == 6, "fallback splits total across legs");
+        test.assertTrue(HealthManager.fallFractureChance(HealthManager.fallDamagePerLeg(10, .2F, 0)) == 0,
+                "soft landing reduces fracture risk");
+        test.assertTrue(Math.abs(HealthManager.fallFractureChance(15.0F) - 0.10F) < 0.001F, "5-block fracture chance");
+        test.assertTrue(Math.abs(HealthManager.fallFractureChance(65.0F) - 1.0F) < 0.001F, "10-block fracture chance");
+
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(test.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "fall20"));
+        player.getAbilities().instabuild = false;
+        test.assertTrue(!HealthApi.applyFallDamage(player, 20.0F), "20-block fall should be survivable");
+        test.assertTrue(HealthApi.getPartHp(player, LEFT_LEG) == 0.0F
+                && HealthApi.getPartHp(player, RIGHT_LEG) == 0.0F, "legs damaged");
+        test.assertTrue(HealthApi.getPartHp(player, STOMACH) == 0.0F, "stomach absorbs leg overflow");
+        test.assertTrue(Math.abs(HealthApi.getPartHp(player, THORAX) - 68.2F) < 0.05F, "thorax gets stomach overflow");
+        test.assertTrue(HealthApi.hasFracture(player, LEFT_LEG) && HealthApi.hasFracture(player, RIGHT_LEG),
+                "20-block fall fractures both legs");
+
+        var lethalPlayer = new net.neoforged.neoforge.common.util.FakePlayer(test.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "fall30"));
+        lethalPlayer.getAbilities().instabuild = false;
+        test.assertTrue(HealthApi.applyFallDamage(lethalPlayer, 30.0F), "30-block fall should be lethal");
         test.succeed();
     }
 

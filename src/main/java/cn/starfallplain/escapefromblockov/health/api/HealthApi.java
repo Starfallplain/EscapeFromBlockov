@@ -35,7 +35,14 @@ public final class HealthApi {
         if (!result.valid()) return result;
         if (target != null) {
             result.removed().forEach(status -> health.removeStatus(target, status));
-            health.healPart(target, result.restored());
+            if (treatment.repair() > 0) {
+                if (treatment.maxHpPenalty() > 0) {
+                    health.reduceMaxHp(target, treatment.maxHpPenalty());
+                }
+                health.setHp(target, Math.min(1.0F, health.getMaxHp(target)));
+            } else {
+                health.healPart(target, result.restored());
+            }
         }
         result.applied().forEach(dose -> health.medication().apply(dose, source));
         HealthManager.syncDerived(player, health);
@@ -78,6 +85,15 @@ public final class HealthApi {
         return part.getMaxHp();
     }
 
+    /** 当前有效血量上限（包含手术等造成的上限损失）。 */
+    public static float getPartMaxHp(Player player, BodyPart part) {
+        return getData(player).getMaxHp(part);
+    }
+
+    public static float getPartMaxHpPenalty(Player player, BodyPart part) {
+        return getData(player).getMaxHpPenalty(part);
+    }
+
     public static float getTotalHp(Player player) {
         return getData(player).getTotalHp();
     }
@@ -88,6 +104,10 @@ public final class HealthApi {
             total += part.getMaxHp();
         }
         return total;
+    }
+
+    public static float getTotalMaxHp(Player player) {
+        return getData(player).getTotalMaxHp();
     }
 
     public static float getHealthRatio(Player player) {
@@ -191,7 +211,7 @@ public final class HealthApi {
         boolean changed = false;
         for (BodyPart part : BodyPart.all()) {
             float before = health.getHp(part);
-            health.healPart(part, part.getMaxHp());
+            health.healPart(part, health.getMaxHp(part));
             changed |= health.getHp(part) > before;
         }
         if (changed) {
@@ -209,6 +229,34 @@ public final class HealthApi {
         health.reset();
         HealthManager.syncDerived(serverPlayer, health);
         return true;
+    }
+
+    /** 服务端 API：永久扣除部位血量上限，返回实际扣除值；上限最低保留 1。 */
+    public static float reduceMaxHp(Player player, BodyPart part, float amount) {
+        if (!(player instanceof ServerPlayer serverPlayer) || part == null || amount <= 0.0F
+                || serverPlayer.isDeadOrDying()) {
+            return 0.0F;
+        }
+        PlayerHealth health = getData(serverPlayer);
+        float lost = health.reduceMaxHp(part, amount);
+        if (lost > 0.0F) {
+            HealthManager.syncDerived(serverPlayer, health);
+        }
+        return lost;
+    }
+
+    /** 服务端 API：恢复部位血量上限（不会超过基础上限），返回实际恢复值。 */
+    public static float restoreMaxHp(Player player, BodyPart part, float amount) {
+        if (!(player instanceof ServerPlayer serverPlayer) || part == null || amount <= 0.0F
+                || serverPlayer.isDeadOrDying()) {
+            return 0.0F;
+        }
+        PlayerHealth health = getData(serverPlayer);
+        float restored = health.restoreMaxHp(part, amount);
+        if (restored > 0.0F) {
+            HealthManager.syncDerived(serverPlayer, health);
+        }
+        return restored;
     }
 
     /**

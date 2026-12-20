@@ -101,7 +101,7 @@ public final class MedicalItem extends Item implements ItemUseApi.Action, ItemIn
         lines.add(line(treatment.heal() > 0 ? "points" : "uses", remaining(stack), spec.capacity(),
                 spec.ticks() / 20f, MedicalCatalog.COOLDOWN / 20f));
         if (treatment.heal() > 0) lines.add(line("heal", treatment.heal()));
-        if (treatment.repair() > 0) lines.add(line("repair", treatment.repair()));
+        if (treatment.repair() > 0) lines.add(line("repair", treatment.repair(), treatment.maxHpPenalty()));
         for (StatusType type : StatusType.values()) {
             Integer cost = treatment.fees().get(type);
             if (cost != null) lines.add(line(cost == 0 ? "clear" : "cost", Component.translatable(type.getTranslationKey()), cost));

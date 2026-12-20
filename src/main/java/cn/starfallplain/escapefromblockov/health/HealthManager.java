@@ -309,11 +309,11 @@ public final class HealthManager {
             }
         }
 
-        // 骨折只发生在四肢（摔落骨折已由 applyFallDamage 单独确定性处理）
+        // 骨折只发生在四肢（摔落骨折已由 applyFallDamage 单独处理）
         if (part.isArm() || part.isLeg()) {
             float fractureChance = switch (category) {
-                case EXPLOSION -> 0.25F;
-                case MELEE -> amount >= 8.0F ? 0.10F : 0.0F;
+                case EXPLOSION -> 0.45F;
+                case MELEE -> amount >= 8.0F ? 0.25F : amount >= 4.0F ? 0.10F : 0.0F;
                 default -> 0.0F;
             };
             if (fractureChance > 0.0F && random.nextFloat() < fractureChance) {
@@ -328,19 +328,19 @@ public final class HealthManager {
     /**
      * 每条腿的摔落伤害（分段线性函数）：
      * 5 格起受伤（15 点），5~10 格每多 1 格 +10 点；10 格正好 65 点（腿部最大生命值，断腿）；
-     * 超过 10 格后每多 1 格 +6.5 点：满血时 19 格胸部约剩 3 点，20 格双腿溢出必死。
+     * 超过 10 格后每多 1 格 +6.5 点。溢出依次经过胃部与胸部，约 30 格才会致命。
      * 同时乘以本次落地事件的伤害倍率（例如干草块会降低伤害）。
      */
     public static float fallDamagePerLeg(float distance, float multiplier, float fallbackVanillaAmount) {
         if (distance < FALL_MIN_DISTANCE) {
             // 兜底：完全拿不到摔落距离时，按本次 fall 伤害事件的原版数值分摊到双腿
             if (distance <= 0.0F && fallbackVanillaAmount > 0.0F) {
-                return fallbackVanillaAmount;
+                return fallbackVanillaAmount * 0.5F;
             }
             return 0.0F;
         }
         float safeMultiplier = Math.max(0.0F, multiplier);
-        // 超过断腿高度后斜率放缓：每多 1 格每条腿 +6.5，使满血玩家在 20 格正好摔死
+        // 超过断腿高度后斜率放缓，每多 1 格每条腿 +6.5。
         float postBreakPerBlock = 6.5F;
         float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
         float overBreak = distance - FALL_BREAK_DISTANCE;
@@ -354,29 +354,38 @@ public final class HealthManager {
     }
 
     /**
-     * 结算摔落伤害：两条腿同时扣除相同伤害，腿部溢出伤害按正常倍率扩散到胸部。
-     * 每条腿受到的伤害达到腿部最大生命值时同时造成该腿骨折（10 格正好断腿）。
+     * 结算摔落伤害：两条腿同时扣除相同伤害，腿部溢出先进入胃部，胃部溢出再进入胸部。
+     * 每腿骨折概率按实际伤害计算。普通地面 5 格约 10%，9 格约 82%，10 格起必定骨折。
      *
      * @return 玩家是否因此死亡
      */
     private static boolean applyFallDamage(ServerPlayer player, PlayerHealth health, DamageSource source, float damagePerLeg) {
-        float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
-        boolean breaksLegs = damagePerLeg + 1.0E-3F >= legMaxHp;
-        float overflowMultiplier = Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
+        float fractureChance = fallFractureChance(damagePerLeg);
+        float legOverflow = 0.0F;
+        boolean fractured = false;
 
         for (BodyPart leg : new BodyPart[] {BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG}) {
             float overflow = health.applyDamageToPart(leg, damagePerLeg);
+            legOverflow += overflow;
             clearBleedStatusesIfBlacked(health, leg);
-            if (overflow > 0.0F) {
-                health.applyDamageToPart(BodyPart.THORAX, overflow * overflowMultiplier);
-                clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
-            }
-            if (breaksLegs) {
+            if (fractureChance > 0.0F && player.getRandom().nextFloat() < fractureChance) {
                 health.addStatus(leg, StatusType.FRACTURE);
+                fractured = true;
             }
         }
-        if (breaksLegs) {
+        if (fractured) {
             health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
+        }
+
+        if (legOverflow > 0.0F) {
+            float toStomach = legOverflow * Config.FALL_LEG_OVERFLOW_MULTIPLIER.get().floatValue();
+            float stomachOverflow = health.applyDamageToPart(BodyPart.STOMACH, toStomach);
+            clearBleedStatusesIfBlacked(health, BodyPart.STOMACH);
+            if (stomachOverflow > 0.0F) {
+                float toThorax = stomachOverflow * Config.FALL_STOMACH_OVERFLOW_MULTIPLIER.get().floatValue();
+                health.applyDamageToPart(BodyPart.THORAX, toThorax);
+                clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
+            }
         }
 
         if (health.isVitalPartDead()) {
@@ -385,6 +394,15 @@ public final class HealthManager {
         }
         syncDerived(player, health);
         return false;
+    }
+
+    /** 每腿实际伤害从 15 到 65 时，骨折概率从 10% 线性升至 100%。 */
+    public static float fallFractureChance(float damagePerLeg) {
+        if (damagePerLeg < 15.0F) {
+            return 0.0F;
+        }
+        float progress = Math.clamp((damagePerLeg - 15.0F) / 50.0F, 0.0F, 1.0F);
+        return 0.10F + 0.90F * progress;
     }
 
     /** 供外部/API 使用：按摔落格数直接结算摔落伤害（落地倍率 1.0）。@return 玩家是否死亡 */

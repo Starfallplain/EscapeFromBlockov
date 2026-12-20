@@ -6,7 +6,8 @@
     "inspect.escapefromblockov.uses": "次数 %s/%s · 耗时 %ss · 冷却 %ss",
     "inspect.escapefromblockov.points": "治疗点 %s/%s · 耗时 %ss · 冷却 %ss",
     "inspect.escapefromblockov.heal": "每次至多恢复 %s HP，每 HP 消耗 1 点",
-    "inspect.escapefromblockov.repair": "修复至 %s HP · 受击中断",
+    "inspect.escapefromblockov.repair": "修复至 %s HP · 上限 −%s · 受击中断",
+    "inspect.escapefromblockov.surgery_preview": " → %s HP  上限 −%s",
     "inspect.escapefromblockov.clear": "解除%s",
     "inspect.escapefromblockov.cost": "解除%s  消耗 %s 点",
     "inspect.escapefromblockov.delay": "（%s 秒后）",
@@ -61,6 +62,7 @@
     "health.escapefromblockov.hud.title": "健康",
     "health.escapefromblockov.hud.no_status": "无异常",
     "health.escapefromblockov.hud.more_status": "另有 %s 项",
+    "health.escapefromblockov.hud.max_hp": "上限 %s/%s",
     "health.escapefromblockov.body_part.head": "头部",
     "health.escapefromblockov.body_part.thorax": "胸部",
     "health.escapefromblockov.body_part.stomach": "胃部",
@@ -99,6 +101,10 @@
     "escapefromblockov.configuration.health.button": "打开",
     "escapefromblockov.configuration.overflowDamageMultiplier": "溢出伤害倍率",
     "escapefromblockov.configuration.overflowDamageMultiplier.tooltip": "非致命部位归零后，溢出伤害按此倍率转移至胸部。",
+    "escapefromblockov.configuration.fallLegOverflowMultiplier": "摔落腿部溢出到胃部比例",
+    "escapefromblockov.configuration.fallLegOverflowMultiplier.tooltip": "摔落时腿部损坏后的溢出伤害进入胃部的比例，其余由下肢吸收。",
+    "escapefromblockov.configuration.fallStomachOverflowMultiplier": "摔落胃部溢出到胸部比例",
+    "escapefromblockov.configuration.fallStomachOverflowMultiplier.tooltip": "摔落时胃部损坏后的溢出伤害进入胸部的比例，其余由胃部吸收。",
     "escapefromblockov.configuration.woundDamagePerSecond": "创口每秒伤害",
     "escapefromblockov.configuration.woundDamagePerSecond.tooltip": "带有创口的部位每秒受到的伤害（持续缓慢掉血）。",
     "escapefromblockov.configuration.minorBleedingDamagePerSecond": "小出血每秒伤害",
@@ -178,5 +184,6 @@
     "item.escapefromblockov.splint": "固定夹板",
     "item.escapefromblockov.esmarch": "Esmarch止血带",
     "item.escapefromblockov.army_bandage": "军用绷带",
-    "item.escapefromblockov.sterile_bandage": "无菌绷带"
+    "item.escapefromblockov.sterile_bandage": "无菌绷带",
+    "itemGroup.escapefromblockov": "逃离布洛科夫"
 }
