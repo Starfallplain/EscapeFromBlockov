@@ -9,7 +9,7 @@ public class ModItems {
     public static final String MOD_ID = "escapefromblockov";
 
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
-w
+
     public static final DeferredItem<BlockItem> LOOT_CRATE =
             ITEMS.registerSimpleBlockItem("loot_crate", ModBlocks.LOOT_CRATE);
 
