@@ -22,6 +22,26 @@ import net.minecraft.world.entity.player.Player;
 public final class HealthApi {
     private HealthApi() {}
 
+    /** Null target requests automatic selection. Only the server commits a locked target. */
+    public static Treatment.Result preview(Player player, Treatment treatment, BodyPart target, int available) {
+        return treatment.preview(getData(player), target, available);
+    }
+
+    public static Treatment.Result treat(ServerPlayer player, Treatment treatment, BodyPart target,
+                                         int available, String source) {
+        if (player.isDeadOrDying() || (target == null) != treatment.systemic()) return Treatment.NONE;
+        PlayerHealth health = getData(player);
+        var result = treatment.preview(health, target, available);
+        if (!result.valid()) return result;
+        if (target != null) {
+            result.removed().forEach(status -> health.removeStatus(target, status));
+            health.healPart(target, result.restored());
+        }
+        result.applied().forEach(dose -> health.medication().apply(dose, source));
+        HealthManager.syncDerived(player, health);
+        return result;
+    }
+
     public static int effectStrength(Player player, DrugEffect effect) {
         return getData(player).medication().strength(effect);
     }
