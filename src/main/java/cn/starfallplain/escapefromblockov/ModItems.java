@@ -1,5 +1,10 @@
 package cn.starfallplain.escapefromblockov;
 
+import cn.starfallplain.escapefromblockov.item.medical.MedicalCatalog;
+import cn.starfallplain.escapefromblockov.item.medical.MedicalItem;
+import java.util.List;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -10,7 +15,14 @@ public class ModItems {
 
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
 
-    // 只注册这一个物品：pc_cpu
+    public static final List<DeferredItem<MedicalItem>> MEDICAL = MedicalCatalog.ALL.stream()
+            .map(spec -> ITEMS.registerItem(spec.id(), properties -> new MedicalItem(spec)))
+            .toList();
+
+    private static void creative(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey() == CreativeModeTabs.FOOD_AND_DRINKS) MEDICAL.forEach(entry -> event.accept(entry.get()));
+    }
+
     //单独暴露需要代码引用的物品
     public static final DeferredItem<Item> PC_CPU = ITEMS.registerSimpleItem("pc_cpu");
     static {
@@ -19,5 +31,6 @@ public class ModItems {
 
     public static void register(IEventBus bus) {
         ITEMS.register(bus);
+        bus.addListener(ModItems::creative);
     }
 }
