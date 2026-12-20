@@ -1,7 +1,11 @@
 package cn.starfallplain.escapefromblockov;
 
-public class ModRegistryHelper {
+import net.minecraft.world.item.Item;
+
+
+public class ModItemsRegistryHelper {
     public static final String[] MISC_IDS = {
+        "pc_cpu",
         "light_bulb",
         "bundle_of_wires",
         "power_cord",
@@ -23,7 +27,7 @@ public class ModRegistryHelper {
     };
     public static void registerMisc() {
         for (String id : MISC_IDS) {
-            ModItems.ITEMS.registerSimpleItem(id);
+            ModItems.ITEMS.registerSimpleItem(id,new Item.Properties().stacksTo(1));
         }
     }
 }
