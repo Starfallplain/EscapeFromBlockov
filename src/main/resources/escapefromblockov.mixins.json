@@ -5,7 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
-    "LocalPlayerSprintMixin"
+    "LocalPlayerSprintMixin",
+    "MedicalPoseMixin",
+    "MedicalHeldItemMixin"
   ],
   "injectors": {
     "defaultRequire": 1
