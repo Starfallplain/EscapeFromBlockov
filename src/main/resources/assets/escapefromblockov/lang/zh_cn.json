@@ -55,6 +55,7 @@
     "item.escapefromblockov.electric_motor": "电动马达",
     "item.escapefromblockov.electric_drill": "电钻",
     "item.escapefromblockov.server_ram_module": "Memento服务器内存模块",
+    "block.escapefromblockov.loot_crate": "搜刮箱",
     "key.categories.escapefromblockov": "逃离布洛科夫",
     "key.escapefromblockov.toggle_health_hud": "开关健康面板",
     "health.escapefromblockov.hud.title": "健康",

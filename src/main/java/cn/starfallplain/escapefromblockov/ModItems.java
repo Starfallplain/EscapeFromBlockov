@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalCatalog;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalItem;
 import java.util.List;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraft.world.item.Item;
@@ -18,6 +19,9 @@ public class ModItems {
     public static final List<DeferredItem<MedicalItem>> MEDICAL = MedicalCatalog.ALL.stream()
             .map(spec -> ITEMS.registerItem(spec.id(), properties -> new MedicalItem(spec)))
             .toList();
+
+    public static final DeferredItem<BlockItem> LOOT_CRATE =
+            ITEMS.registerSimpleBlockItem("loot_crate", ModBlocks.LOOT_CRATE);
 
     private static void creative(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.FOOD_AND_DRINKS) MEDICAL.forEach(entry -> event.accept(entry.get()));
