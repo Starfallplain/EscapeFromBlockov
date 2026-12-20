@@ -10,7 +10,6 @@ import cn.starfallplain.escapefromblockov.item.client.MedicalRenderer;
 import java.util.*;
 import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -32,8 +31,7 @@ public final class MedicalItem extends Item implements ItemUseApi.Action, ItemIn
     public final MedicalCatalog spec;
 
     public MedicalItem(MedicalCatalog spec) {
-        super(new Properties().stacksTo(1).component(DataComponents.MAX_DAMAGE, spec.capacity())
-                .component(DataComponents.DAMAGE, 0));
+        super(new Properties().durability(spec.capacity()).setNoRepair());
         this.spec = spec;
         GeoItem.registerSyncedAnimatable(this);
     }
@@ -47,8 +45,7 @@ public final class MedicalItem extends Item implements ItemUseApi.Action, ItemIn
         ItemStack stack = player.getItemInHand(hand);
         if (player instanceof ServerPlayer server) {
             int slot = hand == InteractionHand.MAIN_HAND ? player.getInventory().selected : Inventory.SLOT_OFFHAND;
-            if (ItemUseApi.current(player) != null) ItemUseApi.cancel(server);
-            else if (!ItemUseApi.begin(server, slot, "")) return InteractionResultHolder.fail(stack);
+            if (!ItemUseApi.begin(server, slot, "")) return InteractionResultHolder.fail(stack);
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
     }
@@ -86,9 +83,21 @@ public final class MedicalItem extends Item implements ItemUseApi.Action, ItemIn
     public List<Component> details(ItemStack stack, Player viewer) {
         var lines = new ArrayList<Component>();
         Treatment treatment = spec.treatment();
-        String category = treatment.systemic() ? "inject" : treatment.repair() > 0 ? "surgery"
-                : treatment.heal() > 0 ? "kit" : "bleed";
+        String category = switch (spec.model()) {
+            case "injector" -> "inject";
+            case "wrap" -> "bandage";
+            case "strap" -> "tourniquet";
+            case "pouch" -> "kit";
+            case "surgery" -> "surgery";
+            case "splint" -> "splint";
+            case "blister" -> "tablets";
+            case "salve" -> "salve";
+            default -> "bleed";
+        };
         lines.add(line(category));
+        lines.add(line("market", spec.grid(), String.format(Locale.ROOT, "%.2f", spec.weight()),
+                spec.price(), spec.pricePerSlot()));
+        lines.add(line("trade", spec.traderBuy(), spec.unlockLevel()));
         lines.add(line(treatment.heal() > 0 ? "points" : "uses", remaining(stack), spec.capacity(),
                 spec.ticks() / 20f, MedicalCatalog.COOLDOWN / 20f));
         if (treatment.heal() > 0) lines.add(line("heal", treatment.heal()));

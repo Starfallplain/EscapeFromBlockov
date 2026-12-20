@@ -50,18 +50,14 @@ public final class HealthCommand {
                                 .suggests((ctx, builder) -> suggest(builder, Arrays.stream(DrugEffect.values())
                                         .map(e -> e.name().toLowerCase(Locale.ROOT)).toList()))
                                 .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 3600))
-                                        .executes(ctx -> {
-                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                            String id = StringArgumentType.getString(ctx, "id");
-                                            int seconds = IntegerArgumentType.getInteger(ctx, "seconds");
-                                            for (DrugEffect effect : DrugEffect.values()) {
-                                                if (!effect.name().equalsIgnoreCase(id)) continue;
-                                                if (seconds == 0) HealthApi.removeEffect(player, effect);
-                                                else HealthApi.applyEffect(player, new DrugEffect.Dose(effect, 1, 20 * seconds, 0), "command");
-                                                return show(ctx.getSource());
-                                            }
-                                            return 0;
-                                        }))))
+                                        .executes(ctx -> setEffect(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "id"),
+                                                IntegerArgumentType.getInteger(ctx, "seconds"), 1))
+                                        .then(Commands.argument("strength", IntegerArgumentType.integer(1, 100))
+                                                .executes(ctx -> setEffect(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "id"),
+                                                        IntegerArgumentType.getInteger(ctx, "seconds"),
+                                                        IntegerArgumentType.getInteger(ctx, "strength")))))))
                 .then(Commands.literal("get")
                         .executes(ctx -> show(ctx.getSource())))
                 .then(Commands.literal("reset")
@@ -117,6 +113,18 @@ public final class HealthCommand {
     }
 
     // ---------------------------------------------------------------- 子命令实现
+
+    private static int setEffect(CommandSourceStack source, String id, int seconds, int strength)
+            throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        for (DrugEffect effect : DrugEffect.values()) {
+            if (!effect.name().equalsIgnoreCase(id)) continue;
+            if (seconds == 0) HealthApi.removeEffect(player, effect);
+            else HealthApi.applyEffect(player, new DrugEffect.Dose(effect, strength, 20 * seconds, 0), "command");
+            return show(source);
+        }
+        return 0;
+    }
 
     private static int show(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();

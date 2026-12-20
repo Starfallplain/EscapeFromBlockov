@@ -15,7 +15,7 @@ import net.minecraft.world.entity.player.Player;
  *
  * <p>读取方法在客户端与服务端都可以调用（客户端读取同步下来的玩家数据）；
  * 写入方法只对服务端 {@link ServerPlayer} 生效，客户端或其他实体调用时安全地返回 {@code false} / 空结果。
- * 写入方法会自动维护溢出伤害、黑肢清创口、死亡、原版血条映射、属性惩罚以及客户端同步。
+ * 写入方法会自动维护溢出伤害、损坏清创口、死亡、原版血条映射、属性惩罚以及客户端同步。
  *
  * <p>完整说明与示例见项目根目录 {@code HEALTH_API.md}。
  */
@@ -154,7 +154,7 @@ public final class HealthApi {
     // ================================================================ 写入（仅服务端生效）
 
     /**
-     * 直接对指定部位造成伤害：正常计算溢出到胸部、头/胸致死、黑肢清除创口、惩罚与原版血条刷新、同步客户端。
+     * 直接对指定部位造成伤害：正常计算溢出到胸部、头/胸致死、损坏清除创口、惩罚与原版血条刷新、同步客户端。
      * 不会掷随机创口/骨折；如需附加状态请调用 {@link #addStatus}。
      *
      * @param source 伤害来源，用于死亡消息与反馈；为 {@code null} 时退回通用伤害来源
@@ -215,7 +215,7 @@ public final class HealthApi {
      * 为指定部位添加状态。
      * 添加 {@link StatusType#FRACTURE} 时会附带疼痛计时并立即关闭奔跑；
      * 创口/出血类状态（{@link StatusType#WOUND}、{@link StatusType#MINOR_BLEEDING}、{@link StatusType#MAJOR_BLEEDING}）
-     * 不能添加到已黑肢的部位。
+     * 不能添加到已损坏的部位。
      *
      * @return 该状态是否是新添加的（已存在返回 {@code false}，但仍会刷新骨折疼痛等副作用）
      */
@@ -302,7 +302,7 @@ public final class HealthApi {
         return true;
     }
 
-    /** 清除临时疼痛计时（骨折/黑肢导致的持续性疼痛仍然存在，直到对应状态被移除）。 */
+    /** 清除临时疼痛计时（骨折/损坏导致的持续性疼痛仍然存在，直到对应状态被移除）。 */
     public static boolean clearPain(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) {
             return false;

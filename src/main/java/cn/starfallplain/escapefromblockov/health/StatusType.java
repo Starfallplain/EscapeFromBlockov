@@ -28,7 +28,7 @@ public enum StatusType {
         return "health.escapefromblockov.status." + this.id;
     }
 
-    /** 创口/出血类状态：会持续掉血、触发屏幕流血特效，部位黑肢时自动清除。 */
+    /** 创口/出血类状态：会持续掉血、触发屏幕流血特效，部位损坏时自动清除。 */
     public boolean isWoundOrBleeding() {
         return this == WOUND || this == MINOR_BLEEDING || this == MAJOR_BLEEDING;
     }

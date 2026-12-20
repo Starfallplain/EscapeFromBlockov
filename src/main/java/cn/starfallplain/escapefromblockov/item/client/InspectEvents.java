@@ -33,7 +33,7 @@ public final class InspectEvents {
     @SubscribeEvent
     public static void wrap(RenderTooltipEvent.GatherComponents event) {
         var stack = event.getItemStack();
-        if (stack.isEmpty() || !(stack.getItem() instanceof ItemInspectApi.Provider)) return;
+        if (stack.isEmpty() || !ItemInspectApi.hasProvider(stack.getItem())) return;
         int width = Math.max(80, Math.min(240, event.getScreenWidth() - 24));
         if (event.getMaxWidth() < 0 || event.getMaxWidth() > width) event.setMaxWidth(width);
     }
@@ -46,7 +46,7 @@ public final class InspectEvents {
         }
 
         private static void registerLoot() {
-            var stream = Setup.class.getResourceAsStream("/items.csv");
+            var stream = Setup.class.getResourceAsStream("/Items.csv");
             if (stream == null) return;
             try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 reader.readLine();

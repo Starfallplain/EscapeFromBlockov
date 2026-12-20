@@ -5,6 +5,7 @@ import cn.starfallplain.escapefromblockov.health.api.HealthApi;
 import cn.starfallplain.escapefromblockov.item.api.ItemInspectApi;
 import cn.starfallplain.escapefromblockov.item.api.ItemUseApi;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalCatalog;
+import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
@@ -22,7 +23,16 @@ public final class MedicalTests {
 
     @GameTest(template = "empty")
     public static void catalog(GameTestHelper test) {
-        test.assertTrue(ModItems.MEDICAL.size() == 31, "catalog size");
+        test.assertTrue(ModItems.MEDICAL.size() == 43, "catalog size");
+        var ibuprofen = find("ibuprofen");
+        test.assertTrue(ibuprofen.grid().equals("1x1") && ibuprofen.price() == 165555
+                && Math.abs(ibuprofen.weight() - 0.07F) < 0.001F, "csv metadata");
+        var surv12 = find("surv12");
+        test.assertTrue(surv12.grid().equals("3x1") && surv12.price() == 95000
+                && surv12.pricePerSlot() == 31667 && surv12.traderBuy() == 29376, "multi-slot metadata");
+        var grizzly = find("grizzly");
+        test.assertTrue(grizzly.grid().equals("2x2") && grizzly.price() == 60000
+                && Math.abs(grizzly.weight() - 1.60F) < 0.001F, "grizzly metadata");
         for (var ref : ModItems.MEDICAL) {
             var item = ref.get();
             var spec = item.spec;
@@ -30,6 +40,7 @@ public final class MedicalTests {
             test.assertTrue(!ItemInspectApi.inspect(stack, null).lines().isEmpty(), spec.id() + " missing details");
             var health = new PlayerHealth();
             health.addStatus(LEFT_LEG, MAJOR_BLEEDING);
+            health.addStatus(LEFT_ARM, FRACTURE);
             health.setHp(RIGHT_LEG, 0);
             health.setHp(LEFT_ARM, 10);
             var result = spec.treatment().preview(health, null, item.remaining(stack));
@@ -45,13 +56,13 @@ public final class MedicalTests {
         health.setHp(RIGHT_ARM, 0);
         health.addStatus(LEFT_LEG, MAJOR_BLEEDING);
         health.addStatus(LEFT_LEG, WOUND);
-        var kit = find("rescue_kit").treatment();
+        var kit = find("salewa").treatment();
         var auto = kit.preview(health, null, 45);
         test.assertTrue(auto.part() == LEFT_LEG && auto.cost() == 45 && auto.removed().size() == 2, "triage");
         test.assertTrue(!kit.preview(health, RIGHT_ARM, 45).valid(), "no ordinary repair");
         test.assertTrue(kit.preview(health, LEFT_ARM, 3).restored() == 3, "last points");
-        test.assertTrue(find("suture_kit").treatment().preview(health, RIGHT_ARM, 1).restored() == 5, "suture");
-        test.assertTrue(find("surgical_roll").treatment().preview(health, RIGHT_ARM, 1).restored() == 15, "roll");
+        test.assertTrue(find("cms").treatment().preview(health, RIGHT_ARM, 1).restored() == 15, "cms");
+        test.assertTrue(find("surv12").treatment().preview(health, RIGHT_ARM, 1).restored() == 25, "surv12");
         test.assertTrue(health.getHp(LEFT_ARM) == 1 && health.hasWound(LEFT_LEG), "preview mutated state");
         test.succeed();
     }
@@ -75,24 +86,61 @@ public final class MedicalTests {
         test.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void medicalRules(GameTestHelper test) {
+        var player = new net.neoforged.neoforge.common.util.FakePlayer(test.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "rules"));
+        player.getAbilities().instabuild = false;
+
+        HealthApi.addStatus(player, LEFT_LEG, MAJOR_BLEEDING);
+        HealthApi.addStatus(player, LEFT_LEG, MINOR_BLEEDING);
+        HealthApi.addStatus(player, LEFT_LEG, WOUND);
+        var tourniquet = find("esmarch");
+        var tourniquetPreview = HealthApi.preview(player, tourniquet.treatment(), LEFT_LEG, 1);
+        test.assertTrue(tourniquetPreview.valid() && tourniquetPreview.removed().equals(List.of(MAJOR_BLEEDING))
+                && tourniquetPreview.cost() == 1, "tourniquet preview");
+        test.assertTrue(HealthApi.treat(player, tourniquet.treatment(), LEFT_LEG, 1, "esmarch").valid(), "tourniquet apply");
+        test.assertTrue(!HealthApi.hasMajorBleeding(player, LEFT_LEG) && HealthApi.hasMinorBleeding(player, LEFT_LEG)
+                && HealthApi.hasWound(player, LEFT_LEG), "tourniquet only major");
+
+        HealthApi.damagePart(player, LEFT_ARM, 20.0F, null);
+        HealthApi.addStatus(player, LEFT_ARM, MINOR_BLEEDING);
+        HealthApi.addStatus(player, LEFT_ARM, WOUND);
+        var afak = find("afak");
+        var afakPreview = HealthApi.preview(player, afak.treatment(), LEFT_ARM, afak.capacity());
+        test.assertTrue(afakPreview.valid() && afakPreview.restored() == 20.0F && afakPreview.cost() == 37,
+                "medkit cost follows actual heal");
+        var afakResult = HealthApi.treat(player, afak.treatment(), LEFT_ARM, afak.capacity(), "afak");
+        test.assertTrue(afakResult.valid() && HealthApi.getPartHp(player, LEFT_ARM) == 60.0F
+                && !HealthApi.hasMinorBleeding(player, LEFT_ARM) && !HealthApi.hasWound(player, LEFT_ARM),
+                "medkit settlement");
+
+        HealthApi.addStatus(player, RIGHT_ARM, FRACTURE);
+        var splint = find("splint");
+        var splintPreview = HealthApi.preview(player, splint.treatment(), RIGHT_ARM, 1);
+        test.assertTrue(splintPreview.valid() && splintPreview.removed().equals(List.of(FRACTURE))
+                && splintPreview.cost() == 1, "splint fracture");
+        test.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 140)
     public static void useAndCancel(GameTestHelper test) {
         var player = new net.neoforged.neoforge.common.util.FakePlayer(test.getLevel(),
                 new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "medic"));
         player.getAbilities().instabuild = false;
-        var kit = ModItems.MEDICAL.stream().map(ref -> ref.get()).filter(i -> i.spec.id().equals("pocket_kit")).findFirst().orElseThrow();
+        var kit = ModItems.MEDICAL.stream().map(ref -> ref.get()).filter(i -> i.spec.id().equals("afak")).findFirst().orElseThrow();
         var stack = new ItemStack(kit);
         player.getInventory().setItem(12, stack);
         HealthApi.addStatus(player, LEFT_ARM, MINOR_BLEEDING);
         test.assertTrue(ItemUseApi.begin(player, 12, "left_arm"), "start");
         ItemUseApi.cancel(player);
-        test.assertTrue(HealthApi.hasMinorBleeding(player, LEFT_ARM) && kit.remaining(stack) == 100, "cancel");
+        test.assertTrue(HealthApi.hasMinorBleeding(player, LEFT_ARM) && kit.remaining(stack) == 120, "cancel");
         test.assertTrue(!ItemUseApi.begin(player, 12, "right_arm"), "invalid target");
         test.assertTrue(ItemUseApi.begin(player, 12, ""), "auto");
         test.assertTrue(!ItemUseApi.begin(player, 12, ""), "duplicate");
         test.runAfterDelay(65, () -> {
             ItemUseApi.tick(new net.neoforged.neoforge.event.tick.PlayerTickEvent.Post(player));
-            test.assertTrue(!HealthApi.hasMinorBleeding(player, LEFT_ARM) && kit.remaining(stack) == 85, "commit once");
+            test.assertTrue(!HealthApi.hasMinorBleeding(player, LEFT_ARM) && kit.remaining(stack) == 108, "commit once");
             test.assertTrue(ItemUseApi.current(player) == null, "cleared");
             test.succeed();
         });

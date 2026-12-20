@@ -25,6 +25,10 @@ public final class ItemInspectApi {
         overrides.put(item, provider);
     }
 
+    public static boolean hasProvider(Item item) {
+        return overrides.containsKey(item) || item instanceof Provider;
+    }
+
     public static Details inspect(ItemStack stack, @Nullable Player viewer) {
         Provider provider = overrides.get(stack.getItem());
         if (provider == null && stack.getItem() instanceof Provider category) provider = category;

@@ -16,6 +16,9 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.*;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** One transient action per player. All target selection, validation and consumption run on the server. */
 @EventBusSubscriber(modid = EscapeFromBlockov.MODID)
@@ -47,9 +50,20 @@ public final class ItemUseApi {
                 new Plan(buf.readUtf(), buf.readVarInt(), 0), buf.readLong(), buf.readVarInt(), -1));
 
         public float progress(Player player, float partialTick) {
-            return Math.clamp((player.level().getGameTime() - start + partialTick) / plan.duration, 0f, 1f);
+            long now = player.level().getGameTime();
+            long origin = start;
+            if (player.level().isClientSide) {
+                var timing = CLIENT_TIMING.compute(player.getUUID(), (id, old) ->
+                        old != null && old.serverStart() == start && old.slot() == slot
+                                ? old : new ClientTiming(start, now, slot));
+                origin = timing.localStart();
+            }
+            return Math.clamp((now - origin + partialTick) / plan.duration, 0f, 1f);
         }
     }
+
+    private record ClientTiming(long serverStart, long localStart, int slot) {}
+    private static final Map<UUID, ClientTiming> CLIENT_TIMING = new ConcurrentHashMap<>();
 
     private static final DeferredRegister<AttachmentType<?>> TYPES =
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, EscapeFromBlockov.MODID);
