@@ -1,6 +1,7 @@
 package cn.starfallplain.escapefromblockov;
 
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
+import cn.starfallplain.escapefromblockov.item.api.ItemUseApi;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -16,6 +17,7 @@ public class EscapeFromBlockov {
     public EscapeFromBlockov(IEventBus modEventBus, ModContainer modContainer) {
         // 健康系统：注册玩家健康数据附件（持久化 + 自动同步）
         HealthAttachments.register(modEventBus);
+        ItemUseApi.register(modEventBus);
 
         // 注册你自己的物品
         ModItems.register(modEventBus);
