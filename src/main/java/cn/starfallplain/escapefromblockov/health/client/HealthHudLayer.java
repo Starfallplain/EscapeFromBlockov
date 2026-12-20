@@ -47,6 +47,8 @@ public final class HealthHudLayer {
     // 背包外极简 HUD：只有人体轮廓，缩小后贴在快捷栏左侧底部，小窗口按可用空间自适应缩放
     private static final float MINIMAL_SCALE = 0.75F;
     private static final float MINIMAL_MIN_SCALE = 0.1F;
+    /** 小窗口/高 guiScale 下，极简 HUD 高度最多占屏幕逻辑高度的比例。 */
+    private static final float MINIMAL_MAX_HEIGHT_FRACTION = 0.25F;
     private static final int MINIMAL_WIDTH = FIGURE_WIDTH + PADDING * 2;
     private static final int MINIMAL_HEIGHT = FIGURE_HEIGHT + PADDING * 2;
     private static final int HOTBAR_WIDTH = 182;
@@ -100,6 +102,9 @@ public final class HealthHudLayer {
         int availableWidth = Math.max(1, hotbarLeft - HOTBAR_GAP - SCREEN_EDGE_MARGIN);
         int availableHeight = Math.max(1, screenHeight - SCREEN_EDGE_MARGIN);
         float fitScale = Math.min((float) availableWidth / MINIMAL_WIDTH, (float) availableHeight / MINIMAL_HEIGHT);
+        // 小窗口额外按屏幕高度封顶：极简 HUD 最多占屏幕高度的 25%，避免在矮窗口里显得过大
+        float heightCapScale = screenHeight * MINIMAL_MAX_HEIGHT_FRACTION / MINIMAL_HEIGHT;
+        fitScale = Math.min(fitScale, heightCapScale);
         float scale = Math.min(MINIMAL_SCALE, Math.max(MINIMAL_MIN_SCALE, fitScale));
         int scaledWidth = Math.round(MINIMAL_WIDTH * scale);
         int scaledHeight = Math.round(MINIMAL_HEIGHT * scale);
