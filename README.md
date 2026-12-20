@@ -2,6 +2,8 @@
 
 逃离塔科夫风格的 Minecraft 模组（NeoForge 1.21.1）。
 
+客户端和服务端都需安装 [GeckoLib 4.9.6（NeoForge 1.21.1）](https://modrinth.com/mod/geckolib/version/k7D9pAsm)。开发环境使用 JDK 21，刷新 Gradle 后会自动下载依赖。
+
 ## 基本信息
 
 | 项目 | 值 |
