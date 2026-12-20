@@ -44,13 +44,14 @@ public final class HealthHudLayer {
     private static final int FIGURE_WIDTH = ARM_W + PART_GAP + TORSO_W + PART_GAP + ARM_W;
     private static final int FIGURE_HEIGHT = HEAD_H + PART_GAP + TORSO_H + PART_GAP + STOMACH_H + PART_GAP + LEG_H;
 
-    // 背包外极简 HUD：只有人体轮廓，缩小后放在快捷栏左侧
+    // 背包外极简 HUD：只有人体轮廓，缩小后贴在快捷栏左侧底部，小窗口按可用空间自适应缩放
     private static final float MINIMAL_SCALE = 0.75F;
+    private static final float MINIMAL_MIN_SCALE = 0.1F;
     private static final int MINIMAL_WIDTH = FIGURE_WIDTH + PADDING * 2;
     private static final int MINIMAL_HEIGHT = FIGURE_HEIGHT + PADDING * 2;
     private static final int HOTBAR_WIDTH = 182;
-    private static final int HOTBAR_HEIGHT = 22;
     private static final int HOTBAR_GAP = 6;
+    private static final int SCREEN_EDGE_MARGIN = 2;
 
     // 背包左侧详细面板：纵向布局，底部为损伤状态列表
     private static final int DETAIL_CONTENT_WIDTH = 100;
@@ -91,19 +92,23 @@ public final class HealthHudLayer {
 
         PlayerHealth health = player.getData(HealthAttachments.PLAYER_HEALTH.get());
 
-        // 缩小后贴着快捷栏左侧、底边对齐快捷栏顶部
+        // 底边贴屏幕底部（与快捷栏底边对齐），右边紧贴快捷栏左侧；
+        // 窗口较小时按快捷栏左侧和屏幕高度剩余空间自适应缩小，避免超出屏幕或盖住快捷栏
         int screenWidth = graphics.guiWidth();
         int screenHeight = graphics.guiHeight();
         int hotbarLeft = (screenWidth - HOTBAR_WIDTH) / 2;
-        int hotbarTop = screenHeight - HOTBAR_HEIGHT;
-        int scaledWidth = Math.round(MINIMAL_WIDTH * MINIMAL_SCALE);
-        int scaledHeight = Math.round(MINIMAL_HEIGHT * MINIMAL_SCALE);
-        int x = Math.max(2, hotbarLeft - scaledWidth - HOTBAR_GAP);
-        int y = Math.max(2, hotbarTop - scaledHeight - 2);
+        int availableWidth = Math.max(1, hotbarLeft - HOTBAR_GAP - SCREEN_EDGE_MARGIN);
+        int availableHeight = Math.max(1, screenHeight - SCREEN_EDGE_MARGIN);
+        float fitScale = Math.min((float) availableWidth / MINIMAL_WIDTH, (float) availableHeight / MINIMAL_HEIGHT);
+        float scale = Math.min(MINIMAL_SCALE, Math.max(MINIMAL_MIN_SCALE, fitScale));
+        int scaledWidth = Math.round(MINIMAL_WIDTH * scale);
+        int scaledHeight = Math.round(MINIMAL_HEIGHT * scale);
+        int x = Math.max(SCREEN_EDGE_MARGIN, hotbarLeft - scaledWidth - HOTBAR_GAP);
+        int y = screenHeight - scaledHeight;
 
         graphics.pose().pushPose();
         graphics.pose().translate((float) x, (float) y, 0.0F);
-        graphics.pose().scale(MINIMAL_SCALE, MINIMAL_SCALE, 1.0F);
+        graphics.pose().scale(scale, scale, 1.0F);
         graphics.fill(0, 0, MINIMAL_WIDTH, MINIMAL_HEIGHT, COLOR_PANEL_BG);
         drawFigure(graphics, minecraft.font, health, PADDING, PADDING, false);
         graphics.pose().popPose();
