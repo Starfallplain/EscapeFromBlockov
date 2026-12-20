@@ -1,4 +1,11 @@
 {
+    "inspect.escapefromblockov.category": "%s · %s",
+    "inspect.escapefromblockov.price": "参考价  %s",
+    "inspect.escapefromblockov.common": "普通",
+    "inspect.escapefromblockov.rare": "稀有",
+    "inspect.escapefromblockov.superrare": "极稀有",
+    "inspect.escapefromblockov.electronics": "电子元件",
+
     "health.escapefromblockov.drug": "药效",
     "health.escapefromblockov.status.damaged": "损坏",
     "health.escapefromblockov.drug.pain_relief": "止痛",

@@ -1,0 +1,69 @@
+package cn.starfallplain.escapefromblockov.item.client;
+
+import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
+import cn.starfallplain.escapefromblockov.item.api.ItemInspectApi;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.RenderTooltipEvent;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+
+@EventBusSubscriber(modid = EscapeFromBlockov.MODID, value = Dist.CLIENT)
+public final class InspectEvents {
+    private InspectEvents() {}
+
+    @SubscribeEvent
+    public static void tooltip(ItemTooltipEvent event) {
+        var stack = event.getItemStack();
+        if (stack.isEmpty() || stack.has(DataComponents.HIDE_TOOLTIP) || stack.has(DataComponents.HIDE_ADDITIONAL_TOOLTIP)
+                || event.getToolTip().isEmpty()) return;
+        var info = ItemInspectApi.inspect(stack, event.getEntity());
+        if (!info.lines().isEmpty()) event.getToolTip().addAll(1, info.lines());
+    }
+
+    @SubscribeEvent
+    public static void wrap(RenderTooltipEvent.GatherComponents event) {
+        var stack = event.getItemStack();
+        if (stack.isEmpty() || !(stack.getItem() instanceof ItemInspectApi.Provider)) return;
+        int width = Math.max(80, Math.min(240, event.getScreenWidth() - 24));
+        if (event.getMaxWidth() < 0 || event.getMaxWidth() > width) event.setMaxWidth(width);
+    }
+
+    @EventBusSubscriber(modid = EscapeFromBlockov.MODID, value = Dist.CLIENT)
+    public static final class Setup {
+        @SubscribeEvent
+        public static void init(FMLClientSetupEvent event) {
+            event.enqueueWork(Setup::registerLoot);
+        }
+
+        private static void registerLoot() {
+            var stream = Setup.class.getResourceAsStream("/items.csv");
+            if (stream == null) return;
+            try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                reader.readLine();
+                for (String row; (row = reader.readLine()) != null;) {
+                    String[] data = row.strip().split("\\t+");
+                    if (data.length != 5) continue;
+                    ResourceLocation id = ResourceLocation.tryBuild(EscapeFromBlockov.MODID, data[0]);
+                    if (id == null) continue;
+                    BuiltInRegistries.ITEM.getOptional(id).ifPresent(item -> ItemInspectApi.register(item, (stack, viewer) ->
+                            List.of(Component.translatable("inspect.escapefromblockov.category",
+                                            Component.translatable("inspect.escapefromblockov." + data[2]),
+                                            Component.translatable("inspect.escapefromblockov." + data[4])).withStyle(ChatFormatting.GRAY),
+                                    Component.translatable("inspect.escapefromblockov.price", data[3]).withStyle(ChatFormatting.GOLD))));
+                }
+            } catch (IOException ex) {
+                EscapeFromBlockov.LOGGER.warn("Unable to load loot details", ex);
+            }
+        }
+    }
+}

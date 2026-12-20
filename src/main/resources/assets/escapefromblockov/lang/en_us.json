@@ -1,4 +1,11 @@
 {
+    "inspect.escapefromblockov.category": "%s · %s",
+    "inspect.escapefromblockov.price": "Value  %s",
+    "inspect.escapefromblockov.common": "Common",
+    "inspect.escapefromblockov.rare": "Rare",
+    "inspect.escapefromblockov.superrare": "Super rare",
+    "inspect.escapefromblockov.electronics": "Electronics",
+
     "health.escapefromblockov.drug": "Effects",
     "health.escapefromblockov.status.damaged": "Damaged",
     "health.escapefromblockov.drug.pain_relief": "Pain relief",
