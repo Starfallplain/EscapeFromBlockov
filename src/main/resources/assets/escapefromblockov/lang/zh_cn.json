@@ -17,5 +17,6 @@
     "item.escapefromblockov.golden_smartphone":  "金手机",
     "item.escapefromblockov.electric_motor":  "电动马达",
     "item.escapefromblockov.electric_drill":  "电钻",
-    "item.escapefromblockov.server_ram_module":  "Memento服务器内存模块"
+    "item.escapefromblockov.server_ram_module":  "Memento服务器内存模块",
+    "block.escapefromblockov.loot_crate": "搜刮箱"
 }
