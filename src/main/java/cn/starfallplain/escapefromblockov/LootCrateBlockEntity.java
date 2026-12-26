@@ -22,7 +22,7 @@ public class LootCrateBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.put("Inventory", inventory.serializeNBT(registries));
-        tag.putBoolean("Searched",searched);
+        tag.putBoolean("Searched", searched);
     }
 
     @Override
@@ -47,16 +47,26 @@ public class LootCrateBlockEntity extends BlockEntity {
             if (!stack.isEmpty()) {
                 ItemStack copy = stack.copy();
                 inventory.setStackInSlot(i, ItemStack.EMPTY);
+                setChanged();
                 return copy;
             }
         }
         return ItemStack.EMPTY;
     }
+
     public boolean isSearched() {
         return searched;
     }
+
     public void markSearched() {
         searched = true;
+        setChanged();
+    }
+
+    public void clearInventory() {
+        for (int i = 0; i < inventory.getSlots(); i++) {
+            inventory.setStackInSlot(i, ItemStack.EMPTY);
+        }
         setChanged();
     }
 }
