@@ -59,6 +59,7 @@
     "block.escapefromblockov.loot_crate": "搜刮箱",
     "key.categories.escapefromblockov": "逃离布洛科夫",
     "key.escapefromblockov.toggle_health_hud": "开关健康面板",
+    "key.escapefromblockov.capture_ui": "保存 UI 调试截图",
     "health.escapefromblockov.hud.title": "健康",
     "health.escapefromblockov.hud.target": "点击或拖到高亮部位",
     "health.escapefromblockov.hud.systemic": "全身药效 · 任意部位",

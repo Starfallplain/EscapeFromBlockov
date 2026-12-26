@@ -58,6 +58,7 @@
     "item.escapefromblockov.server_ram_module": "Memento服务器内存模块",
     "key.categories.escapefromblockov": "Escape From Blockov",
     "key.escapefromblockov.toggle_health_hud": "Toggle Health HUD",
+    "key.escapefromblockov.capture_ui": "Save UI debug screenshot",
     "health.escapefromblockov.hud.title": "Health",
     "health.escapefromblockov.hud.target": "Click or drag to treat",
     "health.escapefromblockov.hud.systemic": "Systemic · Any part",

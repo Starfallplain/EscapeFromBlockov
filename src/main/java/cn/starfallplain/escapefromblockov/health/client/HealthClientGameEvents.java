@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.health.client;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
 import cn.starfallplain.escapefromblockov.stamina.StaminaApi;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -25,6 +26,9 @@ public final class HealthClientGameEvents {
     public static void onClientTick(ClientTickEvent.Post event) {
         while (HealthKeybinds.TOGGLE_HUD.consumeClick()) {
             HealthClientState.toggleHud();
+        }
+        while (HealthKeybinds.CAPTURE_UI.consumeClick()) {
+            DebugCapture.captureUi(Minecraft.getInstance());
         }
     }
 

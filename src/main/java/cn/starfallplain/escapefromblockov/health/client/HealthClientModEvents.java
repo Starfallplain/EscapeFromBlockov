@@ -28,6 +28,7 @@ public final class HealthClientModEvents {
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(HealthKeybinds.TOGGLE_HUD);
+        event.register(HealthKeybinds.CAPTURE_UI);
     }
 
     @SubscribeEvent
