@@ -16,9 +16,8 @@ $zh = @{}
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
-    # 优先按逗号切，切不出再按 Tab
-    $parts = $line -split ","
-    if ($parts.Count -lt 2) { $parts = $line -split "`t" }
+    $parts = $line -split "`t"
+    if ($parts.Count -lt 2) { $parts = $line -split "," }
 
     $cleanParts = $parts | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
     if ($cleanParts.Count -lt 2) { continue }
@@ -40,10 +39,8 @@ foreach ($line in $lines) {
 
     $zh["item.$MOD_ID.$id"] = $name
 }
-$json = $zh | ConvertTo-Json -Depth 2
-[System.IO.File]::WriteAllText((Join-Path (Get-Location) "$LangDir\zh_cn.json"), $json, [System.Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText((Join-Path (Get-Location) "$LangDir\en_us.json"), $json, [System.Text.UTF8Encoding]::new($false))
-# 保留旧翻译，只更新 CSV 物品
+
+# Only update CSV items. Preserve API, HUD and medical translations in both locales.
 foreach ($locale in "zh_cn", "en_us") {
     $path = Join-Path (Get-Location) "$LangDir\$locale.json"
     $entries = [ordered]@{}
@@ -60,4 +57,5 @@ foreach ($locale in "zh_cn", "en_us") {
     }
     [System.IO.File]::WriteAllText($path, ($entries | ConvertTo-Json -Depth 2), [System.Text.UTF8Encoding]::new($false))
 }
+
 Write-Host "Done. Total: $($zh.Count) items"

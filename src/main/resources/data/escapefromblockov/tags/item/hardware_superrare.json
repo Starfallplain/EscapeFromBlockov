@@ -1,9 +1,0 @@
-{
-    "values":  [
-                   "escapefromblockov:flash_storage_module",
-                   "escapefromblockov:graphics_card",
-                   "escapefromblockov:ram_stick",
-                   "escapefromblockov:server_ram_module",
-                   "escapefromblockov:uhf_rfid_reader"
-               ]
-}

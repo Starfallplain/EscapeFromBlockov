@@ -78,19 +78,6 @@ public class Config {
     public static final ModConfigSpec.DoubleValue FRACTURE_ARM_BREAK_PENALTY = BUILDER
             .comment("Block breaking speed reduction per fractured arm (0.20 = -20%).")
             .defineInRange("health.fractureArmBreakPenalty", 0.20D, 0.0D, 1.0D);
-    // ---------------------------------------------------------------- 搜刮系统
-
-    public static final ModConfigSpec.IntValue LOOT_COMMON_WEIGHT = BUILDER
-            .comment("Common loot tier weight.")
-            .defineInRange("loot.commonWeight", 70, 0, 10000);
-
-    public static final ModConfigSpec.IntValue LOOT_RARE_WEIGHT = BUILDER
-            .comment("Rare loot tier weight.")
-            .defineInRange("loot.rareWeight", 25, 0, 10000);
-
-    public static final ModConfigSpec.IntValue LOOT_SUPERRARE_WEIGHT = BUILDER
-            .comment("Superrare loot tier weight.")
-            .defineInRange("loot.superrareWeight", 5, 0, 10000);
 
     static final ModConfigSpec SPEC = BUILDER.build();
 }

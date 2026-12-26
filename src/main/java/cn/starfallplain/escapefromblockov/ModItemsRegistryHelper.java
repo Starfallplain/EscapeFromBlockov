@@ -5,6 +5,7 @@ import net.minecraft.world.item.Item;
 
 public class ModItemsRegistryHelper {
     public static final String[] MISC_IDS = {
+        "pc_cpu",
         "light_bulb",
         "bundle_of_wires",
         "power_cord",
