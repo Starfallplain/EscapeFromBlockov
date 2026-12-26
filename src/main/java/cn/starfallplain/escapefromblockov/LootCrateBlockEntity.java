@@ -52,8 +52,6 @@ public class LootCrateBlockEntity extends BlockEntity {
         }
         return ItemStack.EMPTY;
     }
-<<<<<<< Updated upstream
-=======
     public boolean isSearched() {
         return searched;
     }
@@ -61,5 +59,4 @@ public class LootCrateBlockEntity extends BlockEntity {
         searched = true;
         setChanged();
     }
->>>>>>> Stashed changes
 }
