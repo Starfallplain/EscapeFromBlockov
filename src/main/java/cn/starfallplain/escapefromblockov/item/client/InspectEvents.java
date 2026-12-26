@@ -51,15 +51,34 @@ public final class InspectEvents {
             try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 reader.readLine();
                 for (String row; (row = reader.readLine()) != null;) {
-                    String[] data = row.strip().split("\\t+");
-                    if (data.length != 5) continue;
-                    ResourceLocation id = ResourceLocation.tryBuild(EscapeFromBlockov.MODID, data[0]);
+                    if (row.isBlank()) continue;
+
+                    String[] data = row.strip().split(",");
+                    if (data.length < 2) {
+                        data = row.strip().split("\\t+");
+                    }
+
+                    for (int i = 0; i < data.length; i++) {
+                        data[i] = data[i].trim();
+                    }
+
+                    if (data.length < 5) continue;
+
+                    final String idStr = data[0];
+                    final String typeStr = data[2];
+                    final String priceStr = data[3];
+                    final String levelStr = data[4];
+
+                    ResourceLocation id = ResourceLocation.tryBuild(EscapeFromBlockov.MODID, idStr);
                     if (id == null) continue;
+
                     BuiltInRegistries.ITEM.getOptional(id).ifPresent(item -> ItemInspectApi.register(item, (stack, viewer) ->
-                            List.of(Component.translatable("inspect.escapefromblockov.category",
-                                            Component.translatable("inspect.escapefromblockov." + data[2]),
-                                            Component.translatable("inspect.escapefromblockov." + data[4])).withStyle(ChatFormatting.GRAY),
-                                    Component.translatable("inspect.escapefromblockov.price", data[3]).withStyle(ChatFormatting.GOLD))));
+                            List.of(
+                                    Component.translatable("inspect.escapefromblockov.category",
+                                            Component.translatable("inspect.escapefromblockov." + typeStr),
+                                            Component.translatable("inspect.escapefromblockov." + levelStr)).withStyle(ChatFormatting.GRAY),
+                                    Component.translatable("inspect.escapefromblockov.price", priceStr).withStyle(ChatFormatting.GOLD)
+                            )));
                 }
             } catch (IOException ex) {
                 EscapeFromBlockov.LOGGER.warn("Unable to load loot details", ex);
