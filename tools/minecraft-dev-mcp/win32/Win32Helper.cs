@@ -117,6 +117,9 @@ namespace EscapeFromBlockovMcp
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(IntPtr hwnd);
 
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
         [DllImport("gdi32.dll")]
         private static extern IntPtr GetDC(IntPtr hWnd);
 
@@ -683,7 +686,7 @@ namespace EscapeFromBlockovMcp
             List<WinInfo> windows = new List<WinInfo>();
             EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
             {
-                if (!IsWindow(hWnd) || !IsWindowVisible(hWnd)) return true;
+                if (!IsWindow(hWnd)) return true;
                 string title = GetWindowTitle(hWnd);
                 if (string.IsNullOrEmpty(title)) return true;
                 uint pid;
@@ -693,7 +696,7 @@ namespace EscapeFromBlockovMcp
                 info.Pid = pid;
                 info.Title = title;
                 info.ClassName = GetWindowClass(hWnd);
-                info.Visible = true;
+                info.Visible = IsWindowVisible(hWnd);
                 info.Minimized = IsIconic(hWnd);
                 info.Maximized = IsZoomed(hWnd);
                 windows.Add(info);
@@ -1530,16 +1533,93 @@ namespace EscapeFromBlockovMcp
         }
 
         // ------------------------------------------------------------------ capture helpers
-        private static Bitmap CaptureRect(RECT r)
+        private static bool HasNonUniformContent(Bitmap bmp)
         {
-            int w = r.Right - r.Left;
-            int h = r.Bottom - r.Top;
+            int distinct = 0;
+            int[] seen = new int[16];
+            int stepX = Math.Max(1, bmp.Width / 16);
+            int stepY = Math.Max(1, bmp.Height / 16);
+            for (int y = stepY / 2; y < bmp.Height; y += stepY)
+            {
+                for (int x = stepX / 2; x < bmp.Width; x += stepX)
+                {
+                    Color c = bmp.GetPixel(x, y);
+                    int rgb = (c.R << 16) | (c.G << 8) | c.B;
+                    bool found = false;
+                    for (int i = 0; i < distinct && i < seen.Length; i++)
+                    {
+                        if (seen[i] == rgb) { found = true; break; }
+                    }
+                    if (!found)
+                    {
+                        if (distinct < seen.Length) seen[distinct] = rgb;
+                        distinct++;
+                        if (distinct >= 4) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool IsWindowVisibleOnScreen(IntPtr hwnd, RECT vis)
+        {
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
+            if (vis.Right - vis.Left < 2 || vis.Bottom - vis.Top < 2) return false;
+            int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            RECT vs;
+            vs.Left = vx;
+            vs.Top = vy;
+            vs.Right = vx + vw;
+            vs.Bottom = vy + vh;
+            RECT inter = IntersectRect(vis, vs);
+            return (inter.Right - inter.Left) > 0 && (inter.Bottom - inter.Top) > 0;
+        }
+
+        // Captures only the given region of the target window. Tries PrintWindow(PW_RENDERFULLCONTENT)
+        // first so occluding windows are never captured; falls back to CopyFromScreen of the window
+        // region only when the window is verified visible and foreground.
+        private static Bitmap CaptureRegion(IntPtr hwnd, RECT raw, RECT region, out string method)
+        {
+            int w = region.Right - region.Left;
+            int h = region.Bottom - region.Top;
             if (w <= 0 || h <= 0) throw new InvalidOperationException("Capture rectangle is empty: " + w + "x" + h);
+            int rw = raw.Right - raw.Left;
+            int rh = raw.Bottom - raw.Top;
+            int offX = region.Left - raw.Left;
+            int offY = region.Top - raw.Top;
+            if (rw >= w && rh >= h && offX >= 0 && offY >= 0 && offX + w <= rw && offY + h <= rh)
+            {
+                try
+                {
+                    using (Bitmap full = new Bitmap(rw, rh, PixelFormat.Format32bppArgb))
+                    {
+                        bool printed = false;
+                        using (Graphics g = Graphics.FromImage(full))
+                        {
+                            IntPtr hdc = g.GetHdc();
+                            try { printed = PrintWindow(hwnd, hdc, 2); }
+                            finally { g.ReleaseHdc(hdc); }
+                        }
+                        if (printed && HasNonUniformContent(full))
+                        {
+                            method = "print_window";
+                            return full.Clone(new Rectangle(offX, offY, w, h), PixelFormat.Format32bppArgb);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
             Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(bmp))
             {
-                g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+                g.CopyFromScreen(region.Left, region.Top, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
             }
+            method = "copy_from_screen";
             return bmp;
         }
 
@@ -1578,15 +1658,16 @@ namespace EscapeFromBlockovMcp
             Thread.Sleep(120);
             RECT raw = GetRawWindowRect(tr.Window.Hwnd);
             RECT vis = GetVisibleWindowRect(tr.Window.Hwnd, raw);
-            if (vis.Right - vis.Left < 2 || vis.Bottom - vis.Top < 2)
+            if (!IsWindowVisibleOnScreen(tr.Window.Hwnd, vis))
             {
-                Dictionary<string, object> e = Error("WINDOW_CAPTURE_FAILED", "Minecraft window has an invalid capture rectangle.");
+                Dictionary<string, object> e = Error("WINDOW_NOT_VISIBLE", "Minecraft window is hidden, minimized, or off-screen; refusing to capture the desktop or other windows.");
                 e["state"] = BuildStateDict(tr);
                 return e;
             }
             try
             {
-                using (Bitmap bmp = CaptureRect(vis))
+                string captureMethod;
+                using (Bitmap bmp = CaptureRegion(tr.Window.Hwnd, raw, vis, out captureMethod))
                 {
                     Bitmap output = bmp;
                     Dictionary<string, object> crop = GetDict(req, "crop");
@@ -1615,6 +1696,7 @@ namespace EscapeFromBlockovMcp
                         res["height"] = output.Height;
                         res["size_bytes"] = fi.Length;
                         res["captured_rect"] = RectToDict(vis);
+                        res["capture_method"] = captureMethod;
                         res["actions"] = actions;
                         res["focused"] = GetForegroundWindow() == tr.Window.Hwnd;
                         return res;
@@ -1652,14 +1734,25 @@ namespace EscapeFromBlockovMcp
             }
             int cols = Math.Max(4, Math.Min(64, GetInt(req, "cols", 32)));
             int rows = Math.Max(4, Math.Min(64, GetInt(req, "rows", 18)));
+            RECT raw = GetRawWindowRect(tr.Window.Hwnd);
+            RECT vis = GetVisibleWindowRect(tr.Window.Hwnd, raw);
             RECT client = GetClientScreenRect(tr.Window.Hwnd);
+            if (!IsWindowVisibleOnScreen(tr.Window.Hwnd, vis))
+            {
+                Dictionary<string, object> e = BuildStateDict(tr);
+                e["ok"] = false;
+                e["error_code"] = "WINDOW_NOT_VISIBLE";
+                e["message"] = "Minecraft window is hidden, minimized, or off-screen; refusing to sample the screen.";
+                return e;
+            }
             if (client.Right - client.Left < 2 || client.Bottom - client.Top < 2)
             {
                 return Error("WINDOW_CAPTURE_FAILED", "Minecraft client rectangle is empty.");
             }
             try
             {
-                using (Bitmap bmp = CaptureRect(client))
+                string captureMethod;
+                using (Bitmap bmp = CaptureRegion(tr.Window.Hwnd, raw, client, out captureMethod))
                 {
                     int[] cells = new int[cols * rows];
                     double brightnessSum = 0.0;
@@ -1700,6 +1793,7 @@ namespace EscapeFromBlockovMcp
                     res["cells"] = cells;
                     res["avg_brightness"] = Math.Round(brightnessSum / Math.Max(1, samples), 3);
                     res["client_rect"] = RectToDict(client);
+                    res["capture_method"] = captureMethod;
                     return res;
                 }
             }

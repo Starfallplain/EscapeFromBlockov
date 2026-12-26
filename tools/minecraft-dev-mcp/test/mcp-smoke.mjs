@@ -70,7 +70,34 @@ if (mode === 'list') {
   for (const t of tools) console.log(' -', t.name);
 } else if (mode === 'call') {
   const name = argv[1];
-  const args = argv[2] ? JSON.parse(argv[2]) : {};
+  const rest = argv.slice(2);
+  let args = {};
+  if (rest.length === 1 && rest[0].trim().startsWith('{')) {
+    args = JSON.parse(rest[0]);
+  } else if (rest.length === 1 && rest[0].startsWith('@')) {
+    const fs = await import('node:fs');
+    args = JSON.parse(fs.readFileSync(rest[0].slice(1), 'utf8').replace(/^\uFEFF/, ''));
+  } else if (rest.length > 0) {
+    // PowerShell-friendly key=value pairs, e.g. filename=menu.png overwrite=true crop.x=0
+    for (const pair of rest) {
+      const eq = pair.indexOf('=');
+      if (eq <= 0) throw new Error(`Invalid argument "${pair}", expected key=value or a single JSON object`);
+      const key = pair.slice(0, eq);
+      const raw = pair.slice(eq + 1);
+      let value = raw;
+      if (raw === 'true') value = true;
+      else if (raw === 'false') value = false;
+      else if (/^-?\d+(\.\d+)?$/.test(raw)) value = Number(raw);
+      // Support dotted keys such as crop.x / crop.y / crop.width / crop.height
+      const parts = key.split('.');
+      let target = args;
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!target[parts[i]] || typeof target[parts[i]] !== 'object') target[parts[i]] = {};
+        target = target[parts[i]];
+      }
+      target[parts[parts.length - 1]] = value;
+    }
+  }
   if (!name) {
     console.error('Usage: node test/mcp-smoke.mjs call <tool_name> <json_args>');
     process.exit(2);

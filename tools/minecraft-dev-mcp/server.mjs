@@ -558,9 +558,13 @@ async function handleDevStart(args) {
     const logFd = fs.openSync(logPath, 'a');
     let child;
     try {
+      // Do NOT use detached:true here: on Windows it creates the child with
+      // DETACHED_PROCESS, which makes the Java/Gradle child processes drop their
+      // inherited stdout/stderr handles (the start log stays empty). A hidden
+      // non-detached child keeps its log handles and still outlives this server.
       child = spawn('cmd.exe', ['/d', '/s', '/c', cmdLine], {
         cwd: workspace,
-        detached: true,
+        detached: false,
         windowsHide: true,
         stdio: ['ignore', logFd, logFd],
       });
@@ -1303,6 +1307,7 @@ async function handleScreenshot(args) {
     height: res.height,
     size_bytes: res.size_bytes,
     captured_rect: res.captured_rect,
+    capture_method: res.capture_method,
     ...(crop ? { crop } : {}),
   });
 }
