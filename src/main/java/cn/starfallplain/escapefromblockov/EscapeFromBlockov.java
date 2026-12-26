@@ -1,5 +1,6 @@
 package cn.starfallplain.escapefromblockov;
 
+import cn.starfallplain.escapefromblockov.ModLootInterfaces.SearchStatusQuery;
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
 import com.mojang.logging.LogUtils;
 import net.neoforged.bus.api.IEventBus;
@@ -25,7 +26,14 @@ public class EscapeFromBlockov {
         //搜索战利品test
         ModBlockEntities.register(modEventBus);
 
+
         // 保留原本的配置文件注册，免得 Config 类报错
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
     }
+<<<<<<< Updated upstream
 }
+=======
+    //接口实例
+    public static final SearchStatusQuery SEARCH_QUERY = new LootSearchHandler();
+}
+>>>>>>> Stashed changes
