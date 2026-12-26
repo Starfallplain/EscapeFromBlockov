@@ -79,5 +79,35 @@ public class Config {
             .comment("Block breaking speed reduction per fractured arm (0.20 = -20%).")
             .defineInRange("health.fractureArmBreakPenalty", 0.20D, 0.0D, 1.0D);
 
+    // ---------------------------------------------------------------- 体力系统
+
+    public static final ModConfigSpec.DoubleValue STAMINA_MAX = BUILDER
+            .comment("Maximum player stamina.")
+            .defineInRange("stamina.max", 100.0D, 1.0D, 10000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_DRAIN_PER_SECOND = BUILDER
+            .comment("Stamina drained per second while sprinting.")
+            .defineInRange("stamina.drainPerSecond", 10.0D, 0.0D, 1000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_RECOVERY_PER_SECOND = BUILDER
+            .comment("Stamina restored per second while not sprinting and not standing still.")
+            .defineInRange("stamina.recoveryPerSecond", 6.0D, 0.0D, 1000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_STANDING_RECOVERY_PER_SECOND = BUILDER
+            .comment("Stamina restored per second while standing still and not sprinting.")
+            .defineInRange("stamina.standingRecoveryPerSecond", 10.0D, 0.0D, 1000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_RESTART_THRESHOLD = BUILDER
+            .comment("Minimum stamina required to begin a new sprint after sprinting has stopped.")
+            .defineInRange("stamina.restartThreshold", 8.0D, 0.0D, 10000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_SYNC_STEP = BUILDER
+            .comment("Minimum stamina change before an intermediate client sync is sent.")
+            .defineInRange("stamina.syncStep", 1.0D, 0.01D, 1000.0D);
+
+    public static final ModConfigSpec.IntValue STAMINA_SYNC_INTERVAL_TICKS = BUILDER
+            .comment("Minimum ticks between intermediate stamina syncs. 20 ticks = 1 second.")
+            .defineInRange("stamina.syncIntervalTicks", 4, 1, 100);
+
     static final ModConfigSpec SPEC = BUILDER.build();
 }

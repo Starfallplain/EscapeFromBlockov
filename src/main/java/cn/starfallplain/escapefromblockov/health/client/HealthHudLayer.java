@@ -4,6 +4,8 @@ import cn.starfallplain.escapefromblockov.health.BodyPart;
 import cn.starfallplain.escapefromblockov.health.PlayerHealth;
 import cn.starfallplain.escapefromblockov.health.StatusType;
 import cn.starfallplain.escapefromblockov.health.api.HealthApi;
+import cn.starfallplain.escapefromblockov.stamina.StaminaApi;
+import cn.starfallplain.escapefromblockov.ui.PixelUi;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -43,7 +45,7 @@ public final class HealthHudLayer {
 
     private static final Figure MINIMAL = new Figure(24, 44, 20, 21, PADDING);
     // 背包内至少留 32 像素给两位数的当前值/上限。背包外仍用原来的小轮廓。
-    private static final Figure DETAIL = new Figure(34, 52, 32, 32, PADDING + HEADER_HEIGHT);
+    private static final Figure DETAIL = new Figure(34, 52, 32, 32, PADDING + HEADER_HEIGHT + 11);
     private static final int FIGURE_HEIGHT = HEAD_H + PART_GAP + TORSO_H + PART_GAP + STOMACH_H + PART_GAP + LEG_H;
 
     // 背包外极简 HUD：只有人体轮廓，缩小后贴在快捷栏左侧底部，小窗口按可用空间自适应缩放
@@ -60,22 +62,22 @@ public final class HealthHudLayer {
     // 背包左侧详细面板：纵向布局，底部为损伤状态列表
     private static final int DETAIL_PANEL_WIDTH = DETAIL.width() + PADDING * 2;
     private static final int DETAIL_PANEL_GAP = 6;
-    private static final int DETAIL_BASE_HEIGHT = PADDING + HEADER_HEIGHT + FIGURE_HEIGHT + PADDING;
+    private static final int DETAIL_BASE_HEIGHT = PADDING + HEADER_HEIGHT + 11 + FIGURE_HEIGHT + PADDING;
     private static final int HINT_HEIGHT = 14;
     private static final int COLOR_TARGET = 0xFF71F4E6;
 
-    private static final int COLOR_PANEL_BG = 0x99000000;
-    private static final int COLOR_DIVIDER = 0x55FFFFFF;
-    private static final int COLOR_TEXT = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_DIM = 0xFF9E9E9E;
-    private static final int COLOR_HP_TEXT = 0xFFF2F2F2;
-    private static final int COLOR_PART_OUTLINE = 0xCC0A0A0A;
+    private static final int COLOR_PANEL_BG = PixelUi.PANEL;
+    private static final int COLOR_DIVIDER = PixelUi.BORDER;
+    private static final int COLOR_TEXT = PixelUi.TEXT;
+    private static final int COLOR_TEXT_DIM = PixelUi.TEXT_DIM;
+    private static final int COLOR_HP_TEXT = PixelUi.TEXT;
+    private static final int COLOR_PART_OUTLINE = PixelUi.BORDER_DARK;
 
-    private static final int COLOR_HP_HIGH = 0xFF2E7D32;
-    private static final int COLOR_HP_MEDIUM = 0xFF9E9D24;
-    private static final int COLOR_HP_LOW = 0xFFEF6C00;
-    private static final int COLOR_HP_CRITICAL = 0xFFC62828;
-    private static final int COLOR_HP_DEAD = 0xFF424242;
+    private static final int COLOR_HP_HIGH = 0xFF6D9A52;
+    private static final int COLOR_HP_MEDIUM = 0xFFB0A34F;
+    private static final int COLOR_HP_LOW = 0xFFD27B45;
+    private static final int COLOR_HP_CRITICAL = PixelUi.DANGER;
+    private static final int COLOR_HP_DEAD = 0xFF41494D;
 
     private static final int COLOR_WOUND = 0xFFFF5252;
     private static final int COLOR_MINOR_BLEED = 0xFFFF8A65;
@@ -120,7 +122,7 @@ public final class HealthHudLayer {
         graphics.pose().pushPose();
         graphics.pose().translate((float) x, (float) y, 0.0F);
         graphics.pose().scale(scale, scale, 1.0F);
-        graphics.fill(0, 0, MINIMAL_WIDTH, MINIMAL_HEIGHT, COLOR_PANEL_BG);
+        PixelUi.panel(graphics, 0, 0, MINIMAL_WIDTH, MINIMAL_HEIGHT);
         drawFigure(graphics, minecraft.font, health, MINIMAL);
         graphics.pose().popPose();
     }
@@ -165,13 +167,17 @@ public final class HealthHudLayer {
         List<StatusLine> statusLines = buildStatusLines(health, panel.maxLines());
 
         panel.push(graphics, screen);
-        graphics.fill(0, 0, DETAIL_PANEL_WIDTH, panel.height(statusLines.size()), COLOR_PANEL_BG);
+        PixelUi.panel(graphics, 0, 0, DETAIL_PANEL_WIDTH, panel.height(statusLines.size()));
         Component title = Component.translatable("health.escapefromblockov.hud.title");
         graphics.drawString(font, title, PADDING, PADDING, COLOR_TEXT, true);
         String totalText = String.format(Locale.ROOT, "%.0f / %.0f", health.getTotalHp(), health.getTotalMaxHp());
         graphics.drawString(font, totalText, DETAIL_PANEL_WIDTH - PADDING - font.width(totalText), PADDING, COLOR_HP_TEXT, true);
         int dividerY = PADDING + 11;
         graphics.fill(PADDING, dividerY, DETAIL_PANEL_WIDTH - PADDING, dividerY + 1, COLOR_DIVIDER);
+        PixelUi.bar(graphics, PADDING, dividerY + 3, DETAIL_PANEL_WIDTH - PADDING * 2, 3,
+                health.getHealthRatio(), PixelUi.ACCENT, PixelUi.BORDER_DARK);
+        PixelUi.bar(graphics, PADDING, dividerY + 7, DETAIL_PANEL_WIDTH - PADDING * 2, 3,
+                StaminaApi.getRatio(mc.player), PixelUi.WARNING, PixelUi.BORDER_DARK);
 
         drawFigure(graphics, font, health, DETAIL);
         int statusY = DETAIL.y() + FIGURE_HEIGHT + STATUS_GAP;
@@ -217,7 +223,7 @@ public final class HealthHudLayer {
         if (panel == null) return;
         panel.push(graphics, screen);
         boolean invalid = targets.isEmpty() || hovered != null && !targets.contains(hovered);
-        graphics.fill(0, -HINT_HEIGHT, DETAIL_PANEL_WIDTH, 0, 0xCF0C1417);
+        PixelUi.section(graphics, 0, -HINT_HEIGHT, DETAIL_PANEL_WIDTH, HINT_HEIGHT);
         graphics.drawCenteredString(Minecraft.getInstance().font, hint, DETAIL_PANEL_WIDTH / 2,
                 -HINT_HEIGHT + 3, invalid ? COLOR_FRACTURE : COLOR_TARGET);
         for (BodyPart part : BodyPart.all()) {
@@ -239,7 +245,8 @@ public final class HealthHudLayer {
             boolean damaged = health.isBlackedOut(part);
             float hp = health.getHp(part);
             float maxHp = health.getMaxHp(part);
-            graphics.fill(rect.left() - 1, rect.top() - 1, rect.right() + 1, rect.bottom() + 1, COLOR_PART_OUTLINE);
+            PixelUi.slot(graphics, rect.left() - 1, rect.top() - 1, rect.width() + 2,
+                    rect.height() + 2, !damaged, false);
             graphics.fill(rect.left(), rect.top(), rect.right(), rect.bottom(), healthColor(hp / maxHp, damaged));
             if (figure == MINIMAL) continue;
 
