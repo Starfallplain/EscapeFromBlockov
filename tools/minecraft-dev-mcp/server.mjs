@@ -18,8 +18,8 @@ const HELPER = path.join(TOOL_DIR, 'bin', 'Win32Helper.exe');
 const HELPER_SRC = path.join(TOOL_DIR, 'win32', 'Win32Helper.cs');
 const INSTALL_PS1 = path.join(TOOL_DIR, 'install.ps1');
 
-const DEFAULT_WORKSPACE = 'E:\\Dev\\MC\\Mods\\EscapeFromBlockov';
-const DEFAULT_TITLE = 'Minecraft NeoForge';
+const DEFAULT_WORKSPACE = process.env.MINECRAFT_DEV_WORKSPACE || 'E:\\Dev\\MC\\Mods\\EscapeFromBlockov';
+const DEFAULT_TITLE = process.env.MINECRAFT_DEV_TITLE || 'Minecraft NeoForge';
 const SERVER_NAME = 'minecraft-dev-client-mcp';
 const SERVER_VERSION = '1.0.0';
 
