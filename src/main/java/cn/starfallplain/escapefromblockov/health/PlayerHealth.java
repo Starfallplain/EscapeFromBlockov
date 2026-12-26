@@ -9,8 +9,8 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 
 /**
  * 单个玩家的部位生命值与状态数据。
- * 持久化字段：各部位 HP、创口/骨折位图、疼痛计时。
- * 以下字段仅服务端运行时使用，不序列化也不同步：无敌帧、创口/胃部掉血计时器。
+ * 持久化字段：各部位 HP、创口/出血/骨折位图、疼痛计时。
+ * 以下字段仅服务端运行时使用，不序列化也不同步：无敌帧、创口/出血/胃部掉血计时器。
  */
 public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     public static final int PART_COUNT = BodyPart.all().length;
@@ -19,13 +19,24 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     private static final int STATUS_COUNT = StatusType.values().length;
 
     private final float[] hp = new float[PART_COUNT];
+    /** 永久性上限损失；有效上限 = 基础上限 - 该值，最低为 1。 */
+    private final float[] maxHpPenalty = new float[PART_COUNT];
     private final int[] statusMasks = new int[STATUS_COUNT];
     private int painTicks;
+    private final Medication medication = new Medication();
+
+    public Medication medication() {
+        return medication;
+    }
+
+    public boolean blocksSprint() {
+        return (hasFracture() || countBlackedLegs() > 0) && medication.strength(DrugEffect.PAIN_RELIEF) == 0;
+    }
 
     // 运行时字段
     private int invulnerabilityTicks;
     private float lastDamage;
-    private int woundTimer;
+    private int bleedTimer;
     private int stomachTimer;
     /** 本次摔落事件的有效摔落距离；-1 表示当前没有待结算的摔落。 */
     private float pendingFallDistance = -1.0F;
@@ -39,13 +50,15 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     /** 恢复满血并清空全部状态。 */
     public void reset() {
         for (BodyPart part : BodyPart.all()) {
+            this.maxHpPenalty[part.ordinal()] = 0.0F;
             this.hp[part.ordinal()] = part.getMaxHp();
         }
         Arrays.fill(this.statusMasks, 0);
         this.painTicks = 0;
+        medication.clear();
         this.invulnerabilityTicks = 0;
         this.lastDamage = 0.0F;
-        this.woundTimer = 0;
+        this.bleedTimer = 0;
         this.stomachTimer = 0;
         this.pendingFallDistance = -1.0F;
         this.pendingFallMultiplier = 1.0F;
@@ -54,11 +67,18 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     /** 修正非法数值（例如读档或网络同步异常时）。 */
     public void sanitize() {
         for (BodyPart part : BodyPart.all()) {
+            float penalty = this.maxHpPenalty[part.ordinal()];
+            if (Float.isNaN(penalty) || penalty < 0.0F) {
+                penalty = 0.0F;
+            }
+            this.maxHpPenalty[part.ordinal()] = Math.min(part.getMaxHp() - 1.0F, penalty);
+        }
+        for (BodyPart part : BodyPart.all()) {
             float value = this.hp[part.ordinal()];
             if (Float.isNaN(value)) {
                 value = 0.0F;
             }
-            this.hp[part.ordinal()] = Math.max(0.0F, Math.min(part.getMaxHp(), value));
+            this.hp[part.ordinal()] = Math.max(0.0F, Math.min(getMaxHp(part), value));
         }
         for (int i = 0; i < STATUS_COUNT; i++) {
             this.statusMasks[i] &= VALID_PART_MASK;
@@ -77,11 +97,47 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         return this.hp[part.ordinal()];
     }
 
+    /** 当前有效血量上限（已扣除手术等造成的永久上限损失）。 */
+    public float getMaxHp(BodyPart part) {
+        return Math.max(1.0F, part.getMaxHp() - this.maxHpPenalty[part.ordinal()]);
+    }
+
+    public float getMaxHpPenalty(BodyPart part) {
+        return this.maxHpPenalty[part.ordinal()];
+    }
+
+    /** 扣除部位血量上限，返回实际减少的上限。上限不会低于 1。 */
+    public float reduceMaxHp(BodyPart part, float amount) {
+        if (!Float.isFinite(amount) || amount <= 0.0F) {
+            return 0.0F;
+        }
+        float before = getMaxHp(part);
+        float maxPenalty = part.getMaxHp() - 1.0F;
+        this.maxHpPenalty[part.ordinal()] = Math.min(maxPenalty,
+                this.maxHpPenalty[part.ordinal()] + amount);
+        float after = getMaxHp(part);
+        if (this.hp[part.ordinal()] > after) {
+            this.hp[part.ordinal()] = after;
+        }
+        return before - after;
+    }
+
+    /** 恢复部位血量上限，返回实际恢复的上限；不会超过基础上限。 */
+    public float restoreMaxHp(BodyPart part, float amount) {
+        if (!Float.isFinite(amount) || amount <= 0.0F) {
+            return 0.0F;
+        }
+        float before = getMaxHp(part);
+        this.maxHpPenalty[part.ordinal()] = Math.max(0.0F,
+                this.maxHpPenalty[part.ordinal()] - amount);
+        return getMaxHp(part) - before;
+    }
+
     public void setHp(BodyPart part, float value) {
         if (Float.isNaN(value)) {
             value = 0.0F;
         }
-        this.hp[part.ordinal()] = Math.max(0.0F, Math.min(part.getMaxHp(), value));
+        this.hp[part.ordinal()] = Math.max(0.0F, Math.min(getMaxHp(part), value));
     }
 
     /**
@@ -108,7 +164,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             return;
         }
         int index = part.ordinal();
-        this.hp[index] = Math.min(part.getMaxHp(), this.hp[index] + amount);
+        this.hp[index] = Math.min(getMaxHp(part), this.hp[index] + amount);
     }
 
     public boolean isBlackedOut(BodyPart part) {
@@ -130,7 +186,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     public float getTotalMaxHp() {
         float total = 0.0F;
         for (BodyPart part : BodyPart.all()) {
-            total += part.getMaxHp();
+            total += getMaxHp(part);
         }
         return total;
     }
@@ -197,6 +253,32 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         return this.hasAnyStatus(StatusType.WOUND);
     }
 
+    public boolean hasMinorBleeding(BodyPart part) {
+        return this.hasStatus(part, StatusType.MINOR_BLEEDING);
+    }
+
+    public boolean hasAnyMinorBleeding() {
+        return this.hasAnyStatus(StatusType.MINOR_BLEEDING);
+    }
+
+    public boolean hasMajorBleeding(BodyPart part) {
+        return this.hasStatus(part, StatusType.MAJOR_BLEEDING);
+    }
+
+    public boolean hasAnyMajorBleeding() {
+        return this.hasAnyStatus(StatusType.MAJOR_BLEEDING);
+    }
+
+    /** 任意部位是否有出血（小出血或大出血，不含创口）。 */
+    public boolean hasAnyBleeding() {
+        return this.hasAnyMinorBleeding() || this.hasAnyMajorBleeding();
+    }
+
+    /** 任意部位是否有创口/出血（会持续掉血并触发屏幕流血特效）。 */
+    public boolean hasAnyBleedEffect() {
+        return this.hasAnyWound() || this.hasAnyBleeding();
+    }
+
     public boolean hasFracture() {
         return this.hasAnyStatus(StatusType.FRACTURE);
     }
@@ -205,7 +287,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         return this.hasStatus(part, StatusType.FRACTURE);
     }
 
-    // ---------------------------------------------------------------- 黑肢统计
+    // ---------------------------------------------------------------- 部位损坏统计
 
     public int countBlackedArms() {
         int count = 0;
@@ -251,12 +333,16 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         }
     }
 
-    /** 黑肢本身也会持续引发疼痛。 */
+    /** 部位损坏本身也会持续引发疼痛。 */
     public boolean hasBlackoutPainSource() {
         return this.countBlackedArms() > 0 || this.countBlackedLegs() > 0 || this.isBlackedOut(BodyPart.STOMACH);
     }
 
     public boolean isInPain() {
+        return medication.strength(DrugEffect.PAIN_RELIEF) == 0 && hasPainSource();
+    }
+
+    public boolean hasPainSource() {
         return this.painTicks > 0 || this.hasFracture() || this.hasBlackoutPainSource();
     }
 
@@ -278,12 +364,12 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         this.lastDamage = amount;
     }
 
-    public int getWoundTimer() {
-        return this.woundTimer;
+    public int getBleedTimer() {
+        return this.bleedTimer;
     }
 
-    public void setWoundTimer(int ticks) {
-        this.woundTimer = ticks;
+    public void setBleedTimer(int ticks) {
+        this.bleedTimer = ticks;
     }
 
     public int getStomachTimer() {
@@ -327,11 +413,13 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         CompoundTag tag = new CompoundTag();
         for (BodyPart part : BodyPart.all()) {
             tag.putFloat("hp_" + part.getId(), this.hp[part.ordinal()]);
+            tag.putFloat("max_hp_penalty_" + part.getId(), this.maxHpPenalty[part.ordinal()]);
         }
         for (StatusType type : StatusType.values()) {
             tag.putInt("status_" + type.getId(), this.statusMasks[type.ordinal()]);
         }
         tag.putInt("pain_ticks", this.painTicks);
+        tag.put("medication", medication.save());
         return tag;
     }
 
@@ -343,6 +431,10 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
             if (tag.contains(key)) {
                 this.hp[part.ordinal()] = tag.getFloat(key);
             }
+            String penaltyKey = "max_hp_penalty_" + part.getId();
+            if (tag.contains(penaltyKey)) {
+                this.maxHpPenalty[part.ordinal()] = tag.getFloat(penaltyKey);
+            }
         }
         for (StatusType type : StatusType.values()) {
             String key = "status_" + type.getId();
@@ -353,6 +445,7 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
         if (tag.contains("pain_ticks")) {
             this.painTicks = tag.getInt("pain_ticks");
         }
+        medication.load(tag.getCompound("medication"));
         this.sanitize();
     }
 
@@ -362,22 +455,26 @@ public final class PlayerHealth implements INBTSerializable<CompoundTag> {
     private void write(RegistryFriendlyByteBuf buf) {
         for (BodyPart part : BodyPart.all()) {
             buf.writeFloat(this.hp[part.ordinal()]);
+            buf.writeFloat(this.maxHpPenalty[part.ordinal()]);
         }
         for (StatusType type : StatusType.values()) {
             buf.writeInt(this.statusMasks[type.ordinal()]);
         }
         buf.writeInt(this.painTicks);
+        buf.writeNbt(medication.save());
     }
 
     private static PlayerHealth read(RegistryFriendlyByteBuf buf) {
         PlayerHealth health = new PlayerHealth();
         for (BodyPart part : BodyPart.all()) {
             health.hp[part.ordinal()] = buf.readFloat();
+            health.maxHpPenalty[part.ordinal()] = buf.readFloat();
         }
         for (StatusType type : StatusType.values()) {
             health.statusMasks[type.ordinal()] = buf.readInt();
         }
         health.painTicks = buf.readInt();
+        health.medication.load(buf.readNbt());
         health.sanitize();
         return health;
     }

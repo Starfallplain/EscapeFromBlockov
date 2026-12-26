@@ -1,0 +1,197 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.strap",
+        "texture_width": 64,
+        "texture_height": 64,
+        "visible_bounds_width": 2,
+        "visible_bounds_height": 2.5,
+        "visible_bounds_offset": [
+          0,
+          0.75,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "handle",
+          "pivot": [
+            0,
+            8,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5,
+                5,
+                -2
+              ],
+              "size": [
+                10,
+                3,
+                4
+              ],
+              "uv": [
+                0,
+                0
+              ]
+            },
+            {
+              "origin": [
+                -5,
+                8,
+                -2
+              ],
+              "size": [
+                10,
+                1,
+                4
+              ],
+              "uv": [
+                28,
+                0
+              ]
+            },
+            {
+              "origin": [
+                1,
+                4,
+                -2
+              ],
+              "size": [
+                3,
+                1,
+                4
+              ],
+              "uv": [
+                0,
+                7
+              ]
+            },
+            {
+              "origin": [
+                -4,
+                4,
+                -2
+              ],
+              "size": [
+                2,
+                1,
+                4
+              ],
+              "uv": [
+                14,
+                7
+              ]
+            },
+            {
+              "origin": [
+                -2,
+                9,
+                -2
+              ],
+              "size": [
+                4,
+                1,
+                4
+              ],
+              "uv": [
+                26,
+                7
+              ]
+            }
+          ]
+        },
+        {
+          "name": "spindle",
+          "parent": "handle",
+          "pivot": [
+            0,
+            10,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5,
+                10,
+                -1
+              ],
+              "size": [
+                10,
+                1,
+                2
+              ],
+              "uv": [
+                0,
+                12
+              ]
+            },
+            {
+              "origin": [
+                5,
+                9,
+                -1
+              ],
+              "size": [
+                1,
+                3,
+                2
+              ],
+              "uv": [
+                24,
+                12
+              ]
+            },
+            {
+              "origin": [
+                -6,
+                9,
+                -1
+              ],
+              "size": [
+                1,
+                3,
+                2
+              ],
+              "uv": [
+                30,
+                12
+              ]
+            }
+          ]
+        },
+        {
+          "name": "tail",
+          "parent": "handle",
+          "pivot": [
+            -5,
+            8,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -8,
+                6,
+                -2
+              ],
+              "size": [
+                3,
+                2,
+                4
+              ],
+              "uv": [
+                36,
+                12
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

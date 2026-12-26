@@ -2,6 +2,7 @@ package cn.starfallplain.escapefromblockov.health.api;
 
 import cn.starfallplain.escapefromblockov.Config;
 import cn.starfallplain.escapefromblockov.health.BodyPart;
+import cn.starfallplain.escapefromblockov.health.DrugEffect;
 import cn.starfallplain.escapefromblockov.health.HealthManager;
 import cn.starfallplain.escapefromblockov.health.PlayerHealth;
 import cn.starfallplain.escapefromblockov.health.StatusType;
@@ -14,12 +15,57 @@ import net.minecraft.world.entity.player.Player;
  *
  * <p>读取方法在客户端与服务端都可以调用（客户端读取同步下来的玩家数据）；
  * 写入方法只对服务端 {@link ServerPlayer} 生效，客户端或其他实体调用时安全地返回 {@code false} / 空结果。
- * 写入方法会自动维护溢出伤害、黑肢清创口、死亡、原版血条映射、属性惩罚以及客户端同步。
+ * 写入方法会自动维护溢出伤害、损坏清创口、死亡、原版血条映射、属性惩罚以及客户端同步。
  *
  * <p>完整说明与示例见项目根目录 {@code HEALTH_API.md}。
  */
 public final class HealthApi {
     private HealthApi() {}
+
+    /** Null target requests automatic selection. Only the server commits a locked target. */
+    public static Treatment.Result preview(Player player, Treatment treatment, BodyPart target, int available) {
+        return treatment.preview(getData(player), target, available);
+    }
+
+    public static Treatment.Result treat(ServerPlayer player, Treatment treatment, BodyPart target,
+                                         int available, String source) {
+        if (player.isDeadOrDying() || (target == null) != treatment.systemic()) return Treatment.NONE;
+        PlayerHealth health = getData(player);
+        var result = treatment.preview(health, target, available);
+        if (!result.valid()) return result;
+        if (target != null) {
+            result.removed().forEach(status -> health.removeStatus(target, status));
+            if (treatment.repair() > 0) {
+                if (treatment.maxHpPenalty() > 0) {
+                    health.reduceMaxHp(target, treatment.maxHpPenalty());
+                }
+                health.setHp(target, Math.min(1.0F, health.getMaxHp(target)));
+            } else {
+                health.healPart(target, result.restored());
+            }
+        }
+        result.applied().forEach(dose -> health.medication().apply(dose, source));
+        HealthManager.syncDerived(player, health);
+        return result;
+    }
+
+    public static int effectStrength(Player player, DrugEffect effect) {
+        return getData(player).medication().strength(effect);
+    }
+
+    public static boolean applyEffect(ServerPlayer player, DrugEffect.Dose dose, String source) {
+        PlayerHealth health = getData(player);
+        if (player.isDeadOrDying() || !health.medication().apply(dose, source)) return false;
+        HealthManager.syncDerived(player, health);
+        return true;
+    }
+
+    public static boolean removeEffect(ServerPlayer player, DrugEffect effect) {
+        PlayerHealth health = getData(player);
+        if (!health.medication().remove(effect)) return false;
+        HealthManager.syncDerived(player, health);
+        return true;
+    }
 
     // ================================================================ 读取（双端可用）
 
@@ -39,6 +85,15 @@ public final class HealthApi {
         return part.getMaxHp();
     }
 
+    /** 当前有效血量上限（包含手术等造成的上限损失）。 */
+    public static float getPartMaxHp(Player player, BodyPart part) {
+        return getData(player).getMaxHp(part);
+    }
+
+    public static float getPartMaxHpPenalty(Player player, BodyPart part) {
+        return getData(player).getMaxHpPenalty(part);
+    }
+
     public static float getTotalHp(Player player) {
         return getData(player).getTotalHp();
     }
@@ -49,6 +104,10 @@ public final class HealthApi {
             total += part.getMaxHp();
         }
         return total;
+    }
+
+    public static float getTotalMaxHp(Player player) {
+        return getData(player).getTotalMaxHp();
     }
 
     public static float getHealthRatio(Player player) {
@@ -75,6 +134,27 @@ public final class HealthApi {
         return getData(player).hasAnyWound();
     }
 
+    public static boolean hasMinorBleeding(Player player, BodyPart part) {
+        return getData(player).hasMinorBleeding(part);
+    }
+
+    public static boolean hasAnyMinorBleeding(Player player) {
+        return getData(player).hasAnyMinorBleeding();
+    }
+
+    public static boolean hasMajorBleeding(Player player, BodyPart part) {
+        return getData(player).hasMajorBleeding(part);
+    }
+
+    public static boolean hasAnyMajorBleeding(Player player) {
+        return getData(player).hasAnyMajorBleeding();
+    }
+
+    /** 任意部位是否有出血（小出血或大出血，不含创口）。 */
+    public static boolean hasAnyBleeding(Player player) {
+        return getData(player).hasAnyBleeding();
+    }
+
     public static boolean hasFracture(Player player, BodyPart part) {
         return getData(player).hasFracture(part);
     }
@@ -94,7 +174,7 @@ public final class HealthApi {
     // ================================================================ 写入（仅服务端生效）
 
     /**
-     * 直接对指定部位造成伤害：正常计算溢出到胸部、头/胸致死、黑肢清除创口、惩罚与原版血条刷新、同步客户端。
+     * 直接对指定部位造成伤害：正常计算溢出到胸部、头/胸致死、损坏清除创口、惩罚与原版血条刷新、同步客户端。
      * 不会掷随机创口/骨折；如需附加状态请调用 {@link #addStatus}。
      *
      * @param source 伤害来源，用于死亡消息与反馈；为 {@code null} 时退回通用伤害来源
@@ -131,7 +211,7 @@ public final class HealthApi {
         boolean changed = false;
         for (BodyPart part : BodyPart.all()) {
             float before = health.getHp(part);
-            health.healPart(part, part.getMaxHp());
+            health.healPart(part, health.getMaxHp(part));
             changed |= health.getHp(part) > before;
         }
         if (changed) {
@@ -151,10 +231,39 @@ public final class HealthApi {
         return true;
     }
 
+    /** 服务端 API：永久扣除部位血量上限，返回实际扣除值；上限最低保留 1。 */
+    public static float reduceMaxHp(Player player, BodyPart part, float amount) {
+        if (!(player instanceof ServerPlayer serverPlayer) || part == null || amount <= 0.0F
+                || serverPlayer.isDeadOrDying()) {
+            return 0.0F;
+        }
+        PlayerHealth health = getData(serverPlayer);
+        float lost = health.reduceMaxHp(part, amount);
+        if (lost > 0.0F) {
+            HealthManager.syncDerived(serverPlayer, health);
+        }
+        return lost;
+    }
+
+    /** 服务端 API：恢复部位血量上限（不会超过基础上限），返回实际恢复值。 */
+    public static float restoreMaxHp(Player player, BodyPart part, float amount) {
+        if (!(player instanceof ServerPlayer serverPlayer) || part == null || amount <= 0.0F
+                || serverPlayer.isDeadOrDying()) {
+            return 0.0F;
+        }
+        PlayerHealth health = getData(serverPlayer);
+        float restored = health.restoreMaxHp(part, amount);
+        if (restored > 0.0F) {
+            HealthManager.syncDerived(serverPlayer, health);
+        }
+        return restored;
+    }
+
     /**
      * 为指定部位添加状态。
      * 添加 {@link StatusType#FRACTURE} 时会附带疼痛计时并立即关闭奔跑；
-     * {@link StatusType#WOUND} 不能添加到已黑肢的部位。
+     * 创口/出血类状态（{@link StatusType#WOUND}、{@link StatusType#MINOR_BLEEDING}、{@link StatusType#MAJOR_BLEEDING}）
+     * 不能添加到已损坏的部位。
      *
      * @return 该状态是否是新添加的（已存在返回 {@code false}，但仍会刷新骨折疼痛等副作用）
      */
@@ -163,14 +272,14 @@ public final class HealthApi {
             return false;
         }
         PlayerHealth health = HealthManager.getHealth(serverPlayer);
-        if (type == StatusType.WOUND && health.isBlackedOut(part)) {
+        if (type.isWoundOrBleeding() && health.isBlackedOut(part)) {
             return false;
         }
         boolean changed = !health.hasStatus(part, type);
         health.addStatus(part, type);
         if (type == StatusType.FRACTURE) {
             health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
-            serverPlayer.setSprinting(false);
+            if (health.blocksSprint()) serverPlayer.setSprinting(false);
         }
         HealthManager.syncDerived(serverPlayer, health);
         return changed;
@@ -241,7 +350,7 @@ public final class HealthApi {
         return true;
     }
 
-    /** 清除临时疼痛计时（骨折/黑肢导致的持续性疼痛仍然存在，直到对应状态被移除）。 */
+    /** 清除临时疼痛计时（骨折/损坏导致的持续性疼痛仍然存在，直到对应状态被移除）。 */
     public static boolean clearPain(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) {
             return false;

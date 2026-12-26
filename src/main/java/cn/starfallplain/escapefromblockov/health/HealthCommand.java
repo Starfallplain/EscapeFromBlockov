@@ -3,6 +3,8 @@ package cn.starfallplain.escapefromblockov.health;
 import cn.starfallplain.escapefromblockov.Config;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import cn.starfallplain.escapefromblockov.health.api.HealthApi;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -43,6 +45,19 @@ public final class HealthCommand {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbhealth")
                 .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("effect")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggest(builder, Arrays.stream(DrugEffect.values())
+                                        .map(e -> e.name().toLowerCase(Locale.ROOT)).toList()))
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 3600))
+                                        .executes(ctx -> setEffect(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "id"),
+                                                IntegerArgumentType.getInteger(ctx, "seconds"), 1))
+                                        .then(Commands.argument("strength", IntegerArgumentType.integer(1, 100))
+                                                .executes(ctx -> setEffect(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "id"),
+                                                        IntegerArgumentType.getInteger(ctx, "seconds"),
+                                                        IntegerArgumentType.getInteger(ctx, "strength")))))))
                 .then(Commands.literal("get")
                         .executes(ctx -> show(ctx.getSource())))
                 .then(Commands.literal("reset")
@@ -99,6 +114,18 @@ public final class HealthCommand {
 
     // ---------------------------------------------------------------- 子命令实现
 
+    private static int setEffect(CommandSourceStack source, String id, int seconds, int strength)
+            throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        for (DrugEffect effect : DrugEffect.values()) {
+            if (!effect.name().equalsIgnoreCase(id)) continue;
+            if (seconds == 0) HealthApi.removeEffect(player, effect);
+            else HealthApi.applyEffect(player, new DrugEffect.Dose(effect, strength, 20 * seconds, 0), "command");
+            return show(source);
+        }
+        return 0;
+    }
+
     private static int show(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         PlayerHealth health = HealthManager.getHealth(player);
@@ -108,7 +135,7 @@ public final class HealthCommand {
                 builder.append(' ');
             }
             builder.append(part.getId()).append('=')
-                    .append(String.format(Locale.ROOT, "%.1f/%.0f", health.getHp(part), part.getMaxHp()));
+                    .append(String.format(Locale.ROOT, "%.1f/%.0f", health.getHp(part), health.getMaxHp(part)));
             List<String> statuses = new ArrayList<>();
             for (StatusType type : StatusType.values()) {
                 if (health.hasStatus(part, type)) {
@@ -119,6 +146,7 @@ public final class HealthCommand {
                 builder.append(statuses);
             }
         }
+        builder.append(" effects=").append(health.medication().entries());
         builder.append(" pain=").append(health.isInPain());
         builder.append(" painTicks=").append(health.getPainTicks());
         String data = builder.toString();
@@ -139,7 +167,7 @@ public final class HealthCommand {
         ServerPlayer player = source.getPlayerOrException();
         PlayerHealth health = HealthManager.getHealth(player);
         for (BodyPart part : BodyPart.all()) {
-            health.healPart(part, part.getMaxHp());
+            health.healPart(part, health.getMaxHp(part));
         }
         applyAndSync(player, health);
         source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "heal_all"), false);
@@ -153,7 +181,7 @@ public final class HealthCommand {
             return unknownPart(source, partId);
         }
         PlayerHealth health = HealthManager.getHealth(player);
-        health.healPart(part, part.getMaxHp());
+        health.healPart(part, health.getMaxHp(part));
         applyAndSync(player, health);
         Component label = Component.translatable(part.getShortTranslationKey());
         source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "heal_part", label), false);
@@ -169,7 +197,11 @@ public final class HealthCommand {
         PlayerHealth health = HealthManager.getHealth(player);
         health.setHp(part, hp);
         if (health.isBlackedOut(part)) {
-            health.removeStatus(part, StatusType.WOUND);
+            for (StatusType type : StatusType.values()) {
+                if (type.isWoundOrBleeding()) {
+                    health.removeStatus(part, type);
+                }
+            }
         }
         applyAndSync(player, health);
         String hpText = String.format(Locale.ROOT, "%.1f", health.getHp(part));

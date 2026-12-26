@@ -27,12 +27,12 @@ public final class HealthClientGameEvents {
         }
     }
 
-    /** 骨折时无法保持奔跑：客户端每 tick 强制关闭冲刺状态，配合 Mixin 阻止重新起跑。 */
+    /** 未止痛时执行伤情禁跑规则：客户端每 tick 强制关闭冲刺状态，配合 Mixin 阻止重新起跑。 */
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof LocalPlayer player
                 && player.isSprinting()
-                && player.getData(HealthAttachments.PLAYER_HEALTH.get()).hasFracture()) {
+                && player.getData(HealthAttachments.PLAYER_HEALTH.get()).blocksSprint()) {
             player.setSprinting(false);
         }
     }

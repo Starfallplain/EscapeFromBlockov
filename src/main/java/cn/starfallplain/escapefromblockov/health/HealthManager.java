@@ -26,7 +26,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
  * 健康系统服务端核心：
- * 伤害拦截与部位分配、溢出、创口/骨折/疼痛、黑肢惩罚、死亡与同步、ticks 持续伤害。
+ * 伤害拦截与部位分配、溢出、创口/骨折/疼痛、部位损坏惩罚、死亡与同步、ticks 持续伤害。
  */
 @EventBusSubscriber(modid = EscapeFromBlockov.MODID)
 public final class HealthManager {
@@ -127,6 +127,8 @@ public final class HealthManager {
             health.setInvulnerabilityTicks(20);
         }
 
+        amount *= 1 - health.medication().strength(DrugEffect.RESISTANCE) / 100f;
+        if (amount <= 0) return;
         boolean lethal = applyHit(player, health, source, amount, category);
         if (!lethal) {
             applyFeedback(player, source);
@@ -182,10 +184,8 @@ public final class HealthManager {
         }
 
         PlayerHealth health = getHealth(player);
-        boolean changed = false;
-
-        // 骨折时无法奔跑：服务端强制关闭冲刺状态
-        if (health.hasFracture() && player.isSprinting()) {
+        boolean changed = health.medication().tick(health);
+        if (health.blocksSprint() && player.isSprinting()) {
             player.setSprinting(false);
         }
 
@@ -199,19 +199,19 @@ public final class HealthManager {
             }
         }
 
-        // 创口：每秒结算一次，带创口的部位持续缓慢掉血
-        health.setWoundTimer(health.getWoundTimer() + 1);
-        if (health.getWoundTimer() >= 20) {
-            health.setWoundTimer(0);
-            if (health.hasAnyWound()) {
+        // 创口/小出血/大出血：每秒结算一次，受影响部位按状态累加持续掉血
+        health.setBleedTimer(health.getBleedTimer() + 1);
+        if (health.getBleedTimer() >= 20) {
+            health.setBleedTimer(0);
+            if (health.hasAnyBleedEffect()) {
                 changed = true;
-                if (applyWoundTick(player, health)) {
+                if (applyBleedTick(player, health)) {
                     return;
                 }
             }
         }
 
-        // 胃部黑肢：周期性掉血（溢出的 70% 会打到胸部），未来能量/水分系统的扩展点也在这里
+        // 胃部部位损坏：周期性掉血（溢出的 70% 会打到胸部），未来能量/水分系统的扩展点也在这里
         if (health.isBlackedOut(BodyPart.STOMACH)) {
             health.setStomachTimer(health.getStomachTimer() + 1);
             if (health.getStomachTimer() >= Config.STOMACH_BLACKOUT_INTERVAL_TICKS.get()) {
@@ -228,6 +228,7 @@ public final class HealthManager {
 
         applyPenalties(player, health);
         if (changed) {
+            applyVanillaHealth(player, health);
             sync(player);
         }
     }
@@ -243,13 +244,13 @@ public final class HealthManager {
         BodyPart part = HitLocationResolver.resolve(player, source);
 
         float overflow = health.applyDamageToPart(part, amount);
-        clearWoundIfBlacked(health, part);
+        clearBleedStatusesIfBlacked(health, part);
 
         // 非致命部位归零后，溢出伤害按倍率转嫁给胸部
         if (overflow > 0.0F && !part.isVital()) {
             float spill = overflow * Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
             health.applyDamageToPart(BodyPart.THORAX, spill);
-            clearWoundIfBlacked(health, BodyPart.THORAX);
+            clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
         }
 
         if (health.isVitalPartDead()) {
@@ -283,11 +284,36 @@ public final class HealthManager {
             health.addStatus(part, StatusType.WOUND);
         }
 
-        // 骨折只发生在四肢（摔落骨折已由 applyFallDamage 单独确定性处理）
+        // 大出血 / 小出血：同一击二者互斥（先掷大出血，未命中再掷小出血）
+        float majorBleedingChance = switch (category) {
+            case PROJECTILE -> 0.18F;
+            case EXPLOSION -> 0.25F;
+            case MELEE -> amount >= 8.0F ? 0.08F : 0.0F;
+            case OTHER -> 0.03F;
+            default -> 0.0F;
+        };
+        if (health.medication().strength(DrugEffect.CLOTTING) > 0) {
+            // 只预防新出血，骨折和创口仍独立投掷。
+        } else if (random.nextFloat() < majorBleedingChance) {
+            health.addStatus(part, StatusType.MAJOR_BLEEDING);
+        } else {
+            float minorBleedingChance = switch (category) {
+                case PROJECTILE -> 0.30F;
+                case EXPLOSION -> 0.25F;
+                case MELEE -> 0.25F;
+                case OTHER -> 0.08F;
+                default -> 0.0F;
+            };
+            if (random.nextFloat() < minorBleedingChance) {
+                health.addStatus(part, StatusType.MINOR_BLEEDING);
+            }
+        }
+
+        // 骨折只发生在四肢（摔落骨折已由 applyFallDamage 单独处理）
         if (part.isArm() || part.isLeg()) {
             float fractureChance = switch (category) {
-                case EXPLOSION -> 0.25F;
-                case MELEE -> amount >= 8.0F ? 0.10F : 0.0F;
+                case EXPLOSION -> 0.45F;
+                case MELEE -> amount >= 8.0F ? 0.25F : amount >= 4.0F ? 0.10F : 0.0F;
                 default -> 0.0F;
             };
             if (fractureChance > 0.0F && random.nextFloat() < fractureChance) {
@@ -302,19 +328,19 @@ public final class HealthManager {
     /**
      * 每条腿的摔落伤害（分段线性函数）：
      * 5 格起受伤（15 点），5~10 格每多 1 格 +10 点；10 格正好 65 点（腿部最大生命值，断腿）；
-     * 超过 10 格后每多 1 格 +6.5 点：满血时 19 格胸部约剩 3 点，20 格双腿溢出必死。
+     * 超过 10 格后每多 1 格 +6.5 点。溢出依次经过胃部与胸部，约 30 格才会致命。
      * 同时乘以本次落地事件的伤害倍率（例如干草块会降低伤害）。
      */
     public static float fallDamagePerLeg(float distance, float multiplier, float fallbackVanillaAmount) {
         if (distance < FALL_MIN_DISTANCE) {
             // 兜底：完全拿不到摔落距离时，按本次 fall 伤害事件的原版数值分摊到双腿
             if (distance <= 0.0F && fallbackVanillaAmount > 0.0F) {
-                return fallbackVanillaAmount;
+                return fallbackVanillaAmount * 0.5F;
             }
             return 0.0F;
         }
         float safeMultiplier = Math.max(0.0F, multiplier);
-        // 超过断腿高度后斜率放缓：每多 1 格每条腿 +6.5，使满血玩家在 20 格正好摔死
+        // 超过断腿高度后斜率放缓，每多 1 格每条腿 +6.5。
         float postBreakPerBlock = 6.5F;
         float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
         float overBreak = distance - FALL_BREAK_DISTANCE;
@@ -328,29 +354,38 @@ public final class HealthManager {
     }
 
     /**
-     * 结算摔落伤害：两条腿同时扣除相同伤害，腿部溢出伤害按正常倍率扩散到胸部。
-     * 每条腿受到的伤害达到腿部最大生命值时同时造成该腿骨折（10 格正好断腿）。
+     * 结算摔落伤害：两条腿同时扣除相同伤害，腿部溢出先进入胃部，胃部溢出再进入胸部。
+     * 每腿骨折概率按实际伤害计算。普通地面 5 格约 10%，9 格约 82%，10 格起必定骨折。
      *
      * @return 玩家是否因此死亡
      */
     private static boolean applyFallDamage(ServerPlayer player, PlayerHealth health, DamageSource source, float damagePerLeg) {
-        float legMaxHp = BodyPart.LEFT_LEG.getMaxHp();
-        boolean breaksLegs = damagePerLeg + 1.0E-3F >= legMaxHp;
-        float overflowMultiplier = Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
+        float fractureChance = fallFractureChance(damagePerLeg);
+        float legOverflow = 0.0F;
+        boolean fractured = false;
 
         for (BodyPart leg : new BodyPart[] {BodyPart.LEFT_LEG, BodyPart.RIGHT_LEG}) {
             float overflow = health.applyDamageToPart(leg, damagePerLeg);
-            clearWoundIfBlacked(health, leg);
-            if (overflow > 0.0F) {
-                health.applyDamageToPart(BodyPart.THORAX, overflow * overflowMultiplier);
-                clearWoundIfBlacked(health, BodyPart.THORAX);
-            }
-            if (breaksLegs) {
+            legOverflow += overflow;
+            clearBleedStatusesIfBlacked(health, leg);
+            if (fractureChance > 0.0F && player.getRandom().nextFloat() < fractureChance) {
                 health.addStatus(leg, StatusType.FRACTURE);
+                fractured = true;
             }
         }
-        if (breaksLegs) {
+        if (fractured) {
             health.addPainTicks(Config.PAIN_TICKS_ON_FRACTURE.get());
+        }
+
+        if (legOverflow > 0.0F) {
+            float toStomach = legOverflow * Config.FALL_LEG_OVERFLOW_MULTIPLIER.get().floatValue();
+            float stomachOverflow = health.applyDamageToPart(BodyPart.STOMACH, toStomach);
+            clearBleedStatusesIfBlacked(health, BodyPart.STOMACH);
+            if (stomachOverflow > 0.0F) {
+                float toThorax = stomachOverflow * Config.FALL_STOMACH_OVERFLOW_MULTIPLIER.get().floatValue();
+                health.applyDamageToPart(BodyPart.THORAX, toThorax);
+                clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
+            }
         }
 
         if (health.isVitalPartDead()) {
@@ -359,6 +394,15 @@ public final class HealthManager {
         }
         syncDerived(player, health);
         return false;
+    }
+
+    /** 每腿实际伤害从 15 到 65 时，骨折概率从 10% 线性升至 100%。 */
+    public static float fallFractureChance(float damagePerLeg) {
+        if (damagePerLeg < 15.0F) {
+            return 0.0F;
+        }
+        float progress = Math.clamp((damagePerLeg - 15.0F) / 50.0F, 0.0F, 1.0F);
+        return 0.10F + 0.90F * progress;
     }
 
     /** 供外部/API 使用：按摔落格数直接结算摔落伤害（落地倍率 1.0）。@return 玩家是否死亡 */
@@ -370,11 +414,15 @@ public final class HealthManager {
         return applyFallDamage(player, getHealth(player), player.damageSources().fall(), damagePerLeg);
     }
 
-    private static void clearWoundIfBlacked(PlayerHealth health, BodyPart part) {
+    private static void clearBleedStatusesIfBlacked(PlayerHealth health, BodyPart part) {
         if (!health.isBlackedOut(part)) {
             return;
         }
-        health.removeStatus(part, StatusType.WOUND);
+        for (StatusType type : StatusType.values()) {
+            if (type.isWoundOrBleeding()) {
+                health.removeStatus(part, type);
+            }
+        }
     }
 
     /** 通过取消反馈后的手动补充：受击动画/音效交给原版 ClientboundDamageEventPacket，击退手动补上。 */
@@ -397,15 +445,27 @@ public final class HealthManager {
 
     // ---------------------------------------------------------------- 持续伤害
 
-    /** 创口持续掉血：每秒对每个带创口的部位造成缓慢伤害。@return 玩家是否死亡 */
-    private static boolean applyWoundTick(ServerPlayer player, PlayerHealth health) {
+    /** 创口/出血持续掉血：每秒对每个受影响的部位按状态累加伤害。@return 玩家是否死亡 */
+    private static boolean applyBleedTick(ServerPlayer player, PlayerHealth health) {
         float woundDamage = Config.WOUND_DAMAGE_PER_SECOND.get().floatValue();
+        float minorDamage = Config.MINOR_BLEEDING_DAMAGE_PER_SECOND.get().floatValue();
+        float majorDamage = Config.MAJOR_BLEEDING_DAMAGE_PER_SECOND.get().floatValue();
         DamageSource source = player.damageSources().generic();
         for (BodyPart part : BodyPart.all()) {
-            if (!health.hasStatus(part, StatusType.WOUND)) {
+            float damage = 0.0F;
+            if (health.hasStatus(part, StatusType.WOUND)) {
+                damage += woundDamage;
+            }
+            if (health.hasStatus(part, StatusType.MINOR_BLEEDING)) {
+                damage += minorDamage;
+            }
+            if (health.hasStatus(part, StatusType.MAJOR_BLEEDING)) {
+                damage += majorDamage;
+            }
+            if (damage <= 0.0F) {
                 continue;
             }
-            if (applyDot(player, part, woundDamage, source)) {
+            if (applyDot(player, part, damage, source)) {
                 return true;
             }
         }
@@ -423,7 +483,7 @@ public final class HealthManager {
 
     /**
      * 公共 API / 内部持续伤害使用的底层入口：
-     * 直接对指定部位造成伤害，正常处理溢出到胸部、黑肢清除创口、头/胸致死与原版血条/惩罚同步。
+     * 直接对指定部位造成伤害，正常处理溢出到胸部、部位损坏清除创口、头/胸致死与原版血条/惩罚同步。
      * 不会掷随机创口或骨折；如需附加状态请调用 {@code HealthApi.addStatus}。
      */
     public static DamageResult damagePartDirect(ServerPlayer player, BodyPart part, float amount, DamageSource source) {
@@ -434,13 +494,13 @@ public final class HealthManager {
         float hpBefore = health.getHp(part);
         float overflow = health.applyDamageToPart(part, amount);
         float hpLost = hpBefore - health.getHp(part);
-        clearWoundIfBlacked(health, part);
+        clearBleedStatusesIfBlacked(health, part);
 
         float spillToThorax = 0.0F;
         if (overflow > 0.0F && !part.isVital()) {
             spillToThorax = overflow * Config.OVERFLOW_DAMAGE_MULTIPLIER.get().floatValue();
             health.applyDamageToPart(BodyPart.THORAX, spillToThorax);
-            clearWoundIfBlacked(health, BodyPart.THORAX);
+            clearBleedStatusesIfBlacked(health, BodyPart.THORAX);
         }
 
         if (health.isVitalPartDead()) {
@@ -504,6 +564,7 @@ public final class HealthManager {
         int fracturedLegs = health.countFracturedLegs();
         int fracturedArms = health.countFracturedArms();
         boolean pain = health.isInPain();
+        Medication meds = health.medication();
 
         double movementPenalty = blackedLegs * Config.BLACKOUT_LEG_MOVEMENT_PENALTY.get()
                 + fracturedLegs * Config.FRACTURE_LEG_MOVEMENT_PENALTY.get()
@@ -516,10 +577,11 @@ public final class HealthManager {
         double attackPenalty = blackedArms * Config.BLACKOUT_ARM_ATTACK_SPEED_PENALTY.get()
                 + (pain ? Config.PAIN_WORK_PENALTY.get() : 0.0D);
 
-        setPenalty(player, Attributes.MOVEMENT_SPEED, SPEED_MODIFIER_ID, movementPenalty);
-        setPenalty(player, Attributes.JUMP_STRENGTH, JUMP_MODIFIER_ID, jumpPenalty);
-        setPenalty(player, Attributes.BLOCK_BREAK_SPEED, BREAK_MODIFIER_ID, breakPenalty);
-        setPenalty(player, Attributes.ATTACK_SPEED, ATTACK_MODIFIER_ID, attackPenalty);
+        setPenalty(player, Attributes.MOVEMENT_SPEED, SPEED_MODIFIER_ID, movementPenalty
+                + (meds.strength(DrugEffect.SLOWNESS) - meds.strength(DrugEffect.SPEED)) / 100.0);
+        setPenalty(player, Attributes.JUMP_STRENGTH, JUMP_MODIFIER_ID, jumpPenalty - meds.strength(DrugEffect.AGILITY) / 100.0);
+        setPenalty(player, Attributes.BLOCK_BREAK_SPEED, BREAK_MODIFIER_ID, breakPenalty + (meds.strength(DrugEffect.FATIGUE) - meds.strength(DrugEffect.STRENGTH)) / 100.0);
+        setPenalty(player, Attributes.ATTACK_SPEED, ATTACK_MODIFIER_ID, attackPenalty + (meds.strength(DrugEffect.FATIGUE) - meds.strength(DrugEffect.STRENGTH)) / 100.0);
     }
 
     public static void clearPenalties(ServerPlayer player) {
@@ -534,9 +596,9 @@ public final class HealthManager {
         if (instance == null) {
             return;
         }
-        double clamped = -Math.min(Math.max(penalty, 0.0D), 0.95D);
+        double clamped = -Math.min(Math.max(penalty, -1.0D), 0.95D);
         AttributeModifier existing = instance.getModifier(id);
-        if (clamped >= -0.0001D) {
+        if (Math.abs(clamped) < 0.0001D) {
             if (existing != null) {
                 instance.removeModifier(id);
             }

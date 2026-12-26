@@ -16,7 +16,7 @@ $zh = @{}
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
-    # ÓÅÏÈ°´¶ººÅÇĞ£¬ÇĞ²»³öÔÙ°´ Tab
+    # ä¼˜å…ˆæŒ‰é€—å·åˆ‡ï¼Œåˆ‡ä¸å‡ºå†æŒ‰ Tab
     $parts = $line -split ","
     if ($parts.Count -lt 2) { $parts = $line -split "`t" }
 
@@ -40,13 +40,10 @@ foreach ($line in $lines) {
 
     $zh["item.$MOD_ID.$id"] = $name
 }
-
-<<<<<<< Updated upstream
 $json = $zh | ConvertTo-Json -Depth 2
 [System.IO.File]::WriteAllText((Join-Path (Get-Location) "$LangDir\zh_cn.json"), $json, [System.Text.UTF8Encoding]::new($false))
 [System.IO.File]::WriteAllText((Join-Path (Get-Location) "$LangDir\en_us.json"), $json, [System.Text.UTF8Encoding]::new($false))
-=======
-# ±£Áô¾É·­Òë£¬Ö»¸üĞÂ CSV ÎïÆ·
+# ä¿ç•™æ—§ç¿»è¯‘ï¼Œåªæ›´æ–° CSV ç‰©å“
 foreach ($locale in "zh_cn", "en_us") {
     $path = Join-Path (Get-Location) "$LangDir\$locale.json"
     $entries = [ordered]@{}
@@ -63,6 +60,4 @@ foreach ($locale in "zh_cn", "en_us") {
     }
     [System.IO.File]::WriteAllText($path, ($entries | ConvertTo-Json -Depth 2), [System.Text.UTF8Encoding]::new($false))
 }
->>>>>>> Stashed changes
-
 Write-Host "Done. Total: $($zh.Count) items"
