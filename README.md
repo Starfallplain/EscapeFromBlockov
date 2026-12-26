@@ -59,7 +59,7 @@ powershell -ExecutionPolicy Bypass -File .\generate_assets.ps1
 magick mogrify -format png *.webp
 ```
 ### 3.sync_registry_ids.ps1
-扫描 items.csv，自动更新 ModRegistryHelper.java 里的 MISC_IDS 数组，并自动排除 ModItems.java 里已经单独注册的 id（比如 pc_cpu），防止重复注册。
+扫描 items.csv，自动更新 ModItemsRegistryHelper.java 里的 MISC_IDS 数组，并自动排除 ModItems.java 里已经单独注册的 id（比如 pc_cpu），防止重复注册。
 ```
 powershell -ExecutionPolicy Bypass -File .\sync_registry_ids.ps1
 ```

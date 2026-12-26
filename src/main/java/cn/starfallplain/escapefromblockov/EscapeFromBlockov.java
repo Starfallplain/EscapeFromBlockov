@@ -22,6 +22,10 @@ public class EscapeFromBlockov {
         // 注册你自己的物品
         ModItems.register(modEventBus);
         ModBlocks.register(modEventBus);
+        ModBlockEntities.register(modEventBus);
+
+        // 战利品箱搜索计时器
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(new LootSearchHandler());
 
         // 保留原本的配置文件注册，免得 Config 类报错
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);

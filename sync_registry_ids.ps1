@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 
 $Root = "G:\project\EscapeFromBlockov"
 $CsvPath = Join-Path $Root "src\main\resources\items.csv"
-$HelperPath = Join-Path $Root "src\main\java\cn\starfallplain\escapefromblockov\ModRegistryHelper.java"
+$HelperPath = Join-Path $Root "src\main\java\cn\starfallplain\escapefromblockov\ModItemsRegistryHelper.java"
 $ItemsPath  = Join-Path $Root "src\main\java\cn\starfallplain\escapefromblockov\ModItems.java"
 
 # 1. 从 CSV 读全部 id
@@ -35,14 +35,14 @@ $indent = "        "
 $itemsLines = $miscIds | ForEach-Object { "$indent`"$_`"" }
 $newArray = "public static final String[] MISC_IDS = {`n" + ($itemsLines -join ",`n") + "`n    };"
 
-# 5. 替换 ModRegistryHelper.java 中的数组块
+# 5. 替换 ModItemsRegistryHelper.java 中的数组块
 $helperContent = Get-Content -Path $HelperPath -Raw -Encoding UTF8
 $pattern = 'public\s+static\s+final\s+String\[\]\s+MISC_IDS\s*=\s*\{[\s\S]*?\};'
 if ($helperContent -notmatch $pattern) {
-    throw "在 ModRegistryHelper.java 中没找到 MISC_IDS = { ... }; 块，请检查格式"
+    throw "在 ModItemsRegistryHelper.java 中没找到 MISC_IDS = { ... }; 块，请检查格式"
 }
 
 $updated = [regex]::Replace($helperContent, $pattern, $newArray)
 [System.IO.File]::WriteAllText($HelperPath, $updated, [System.Text.UTF8Encoding]::new($false))
 
-Write-Host "已更新 ModRegistryHelper.java"
+Write-Host "已更新 ModItemsRegistryHelper.java"

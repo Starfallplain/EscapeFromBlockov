@@ -39,7 +39,7 @@ public class ModItems {
     //单独暴露需要代码引用的物品
     public static final DeferredItem<Item> PC_CPU = ITEMS.registerSimpleItem("pc_cpu");
     static {
-        ModRegistryHelper.registerMisc();
+        ModItemsRegistryHelper.registerMisc();
     }
 
     public static void register(IEventBus bus) {
