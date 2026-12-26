@@ -127,3 +127,9 @@ pc_cpu
 - 玩家数据用 NeoForge Attachment 持久化并自动同步到客户端；死亡重生后重置满血
 
 代码位置：`src/main/java/cn/starfallplain/escapefromblockov/health/`（服务端逻辑）与 `health/client/`（HUD 与按键）。公共健康 API 与接入说明见根目录 `HEALTH_API.md`。
+
+---
+
+## 许可证
+
+本项目采用 **GNU AGPL-3.0 非商用附加许可（AGPL-NC 1.0）**，完整条款见根目录 [LICENSE](LICENSE)。未经版权人书面许可，禁止将本项目用于任何商业用途（包括付费服务器、付费整合包等）。
