@@ -25,6 +25,9 @@ fs.mkdirSync(shotsDir, { recursive: true });
 const argv = process.argv.slice(2);
 const keepRunning = argv.includes('--keep');
 const testF8 = argv.includes('--f8');
+// Background mode is the default: the client window is hidden, input is posted with
+// PostMessage and screenshots use PrintWindow, so the user's foreground app is never disturbed.
+const background = !argv.includes('--foreground');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stamp = () => {
@@ -154,39 +157,55 @@ try {
 
   // Clean any stale managed state first (does not touch unrelated instances).
   await callTool('minecraft_dev_stop', {});
+  const optionsFile = path.join(workspace, 'run', 'options.txt');
+  const optionsBefore = fs.existsSync(optionsFile) ? fs.readFileSync(optionsFile, 'utf8') : null;
   const preJava = listJavaProcesses();
   results.pre_existing_java = preJava;
-  console.log(`      pre-existing java processes: ${preJava.map((p) => p.ProcessId).join(', ') || '(none)'}`);
+  results.mode = background ? 'background' : 'foreground';
+  console.log(`      mode: ${results.mode}; pre-existing java processes: ${preJava.map((p) => p.ProcessId).join(', ') || '(none)'}`);
 
   // 1. Start in background.
-  const start = await mustCall('minecraft_dev_start', {});
+  const start = await mustCall('minecraft_dev_start', background ? { background: true } : {});
   started = true;
   results.steps.start = {
     log_path: start.log_path,
     minecraft_log: start.minecraft_log,
     pids: start.pids,
     elapsed_ms: start.elapsed_ms,
+    background: start.background,
+    hidden: start.hidden,
+    options_backup: start.options_backup,
     window_state: start.window_state,
     processes: start.processes,
   };
-  console.log(`[2/10] dev_start ok: pid=${start.pids.minecraft_pid} log=${start.log_path}`);
+  console.log(`[2/10] dev_start ok: pid=${start.pids.minecraft_pid} hidden=${start.hidden} log=${start.log_path}`);
 
   // 2. Wait main menu.
   const mainMenu = await mustCall('minecraft_wait_screen', { target: 'main_menu', timeout_ms: 180000 });
   results.steps.wait_main_menu = { elapsed_ms: mainMenu.elapsed_ms, log_state: mainMenu.log_state };
   console.log(`[3/10] main_menu ready in ${mainMenu.elapsed_ms}ms`);
 
-  // 3. Restore/focus window.
-  const focus = await mustCall('minecraft_window_focus', {});
-  results.steps.focus = {
-    focused: focus.focused, actions: focus.actions, restored: focus.restored, moved: focus.moved,
-    window_rect: focus.window_rect, client_rect: focus.client_rect, dpi_scale: focus.dpi_scale, gui_scale: focus.gui_scale,
-  };
-  console.log(`[4/10] window focused: actions=${JSON.stringify(focus.actions)} client=${focus.client_rect.width}x${focus.client_rect.height}`);
+  // 3. Locate window (background mode never activates it; foreground mode restores/focuses).
+  let focus;
+  if (background) {
+    focus = await mustCall('minecraft_window_state', {});
+    results.steps.window_state = {
+      visible: focus.visible, minimized: focus.minimized, foreground: focus.foreground,
+      window_rect: focus.window_rect, client_rect: focus.client_rect, dpi_scale: focus.dpi_scale, gui_scale: focus.gui_scale,
+    };
+    console.log(`[4/10] window located (background, no focus): visible=${focus.visible} foreground=${focus.foreground} client=${focus.client_rect.width}x${focus.client_rect.height}`);
+  } else {
+    focus = await mustCall('minecraft_window_focus', {});
+    results.steps.focus = {
+      focused: focus.focused, actions: focus.actions, restored: focus.restored, moved: focus.moved,
+      window_rect: focus.window_rect, client_rect: focus.client_rect, dpi_scale: focus.dpi_scale, gui_scale: focus.gui_scale,
+    };
+    console.log(`[4/10] window focused: actions=${JSON.stringify(focus.actions)} client=${focus.client_rect.width}x${focus.client_rect.height}`);
+  }
 
   // 4. Capture main menu.
   const mainShot = await mustCall('minecraft_screenshot', {
-    filename: 'acceptance-main-menu.png', overwrite: true,
+    filename: 'acceptance-main-menu.png', overwrite: true, background,
   });
   const mainInfo = pngInfo(mainShot.path);
   results.screenshots.main_menu = { ...mainInfo, capture_method: mainShot.capture_method, captured_rect: mainShot.captured_rect };
@@ -199,26 +218,29 @@ try {
   const sy = clientH / 480;
   const click = async (x, y, label) => {
     const res = await mustCall('minecraft_mouse', {
-      x: Math.round(x * sx), y: Math.round(y * sy), space: 'client', button: 'left', action: 'click', hold_ms: 60, wait_ms: 0,
+      x: Math.round(x * sx), y: Math.round(y * sy), space: 'client', button: 'left', action: 'click', hold_ms: 60, wait_ms: 0, background,
     });
-    console.log(`      click ${label} at client (${Math.round(x * sx)}, ${Math.round(y * sy)}) -> screen (${res.screen_point.x}, ${res.screen_point.y})`);
+    const where = background
+      ? `client (${res.client_point?.x}, ${res.client_point?.y}) via PostMessage`
+      : `screen (${res.screen_point.x}, ${res.screen_point.y}) via SendInput`;
+    console.log(`      click ${label} at ${where}`);
     return res;
   };
   await click(427, 207, '单人游戏');
   await sleep(1200);
-  const spShot = await mustCall('minecraft_screenshot', { filename: 'acceptance-singleplayer.png', overwrite: true });
+  const spShot = await mustCall('minecraft_screenshot', { filename: 'acceptance-singleplayer.png', overwrite: true, background });
   results.screenshots.singleplayer = pngInfo(spShot.path);
-  await click(427, 100, 'New World entry');
+  await click(427, 136, 'New World entry');
   await sleep(500);
   await click(269, 396, '进入选中的世界');
   console.log('[6/10] clicked singleplayer -> New World -> play; waiting for world join...');
 
-  const world = await mustCall('minecraft_wait_screen', { target: 'world', timeout_ms: 120000 });
+  const world = await mustCall('minecraft_wait_screen', { target: 'world', timeout_ms: 45000, background });
   results.steps.wait_world = { elapsed_ms: world.elapsed_ms, log_state: world.log_state, baseline_saved: world.baseline_saved };
   console.log(`[7/10] world joined in ${world.elapsed_ms}ms (baseline_saved=${world.baseline_saved})`);
 
   // 6. Open inventory (E) and capture.
-  const inv = await mustCall('minecraft_open_inventory', { timeout_ms: 8000 });
+  const inv = await mustCall('minecraft_open_inventory', { timeout_ms: 8000, background });
   const invInfo = pngInfo(inv.screenshot.path);
   results.steps.open_inventory = {
     elapsed_ms: inv.elapsed_ms, key_sent: inv.key_sent, diff: inv.diff, screenshot: inv.screenshot,
@@ -232,7 +254,7 @@ try {
   console.log(`[9/10] latest tool screenshot: ${latest.path}`);
 
   if (testF8) {
-    await mustCall('minecraft_key', { key: 'F8', action: 'press', hold_ms: 60, wait_ms: 0 });
+    await mustCall('minecraft_key', { key: 'F8', action: 'press', hold_ms: 60, wait_ms: 0, background });
     let modLatest = null;
     for (let i = 0; i < 20; i++) {
       await sleep(300);
@@ -261,18 +283,22 @@ try {
   const preIds = new Set(preJava.map((p) => p.ProcessId));
   const preStillAlive = postJava.filter((p) => preIds.has(p.ProcessId)).map((p) => p.ProcessId);
   const preKilled = preJava.filter((p) => !postJava.some((q) => q.ProcessId === p.ProcessId)).map((p) => p.ProcessId);
+  const optionsAfter = fs.existsSync(optionsFile) ? fs.readFileSync(optionsFile, 'utf8') : null;
   results.checks = {
+    mode: results.mode,
     owned_pids_all_gone: stillAlive.length === 0,
     owned_pids_still_alive: stillAlive,
     pre_existing_java_pids: [...preIds],
     pre_existing_java_still_alive: preStillAlive,
     pre_existing_java_no_longer_running: preKilled,
+    options_restored: optionsBefore === optionsAfter,
     main_menu_screenshot_exists: fs.existsSync(mainInfo.path),
     inventory_screenshot_exists: fs.existsSync(invInfo.path),
     inventory_diff_changed_ratio: inv.diff.changed_ratio,
   };
   if (stillAlive.length) throw new Error(`Owned processes still alive after stop: ${stillAlive.join(', ')}`);
   if (preKilled.length) throw new Error(`Pre-existing java processes were terminated: ${preKilled.join(', ')}`);
+  if (optionsBefore !== optionsAfter) throw new Error('run/options.txt was not restored to its original content after stop');
 
   results.ok = true;
   results.finished_at = new Date().toISOString();
@@ -286,6 +312,15 @@ try {
   results.finished_at = new Date().toISOString();
   console.error('\nACCEPTANCE FAILED:', e.message);
   if (e.payload) console.error(JSON.stringify(e.payload, null, 2).slice(0, 4000));
+  if (started) {
+    try {
+      const failShot = await callTool('minecraft_screenshot', { filename: 'acceptance-failure.png', overwrite: true });
+      if (!failShot.isError && failShot.payload?.path) {
+        results.screenshots.failure = pngInfo(failShot.payload.path);
+        console.error('failure screenshot:', failShot.payload.path);
+      }
+    } catch { /* ignore */ }
+  }
 } finally {
   if (started && !keepRunning) {
     try {

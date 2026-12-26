@@ -218,6 +218,43 @@ function targetSelector(state, overrides = {}) {
   return selector;
 }
 
+function optionsFilePath(workspace) {
+  return path.join(workspace, 'run', 'options.txt');
+}
+
+function disablePauseOnLostFocus(workspace) {
+  const file = optionsFilePath(workspace);
+  if (!fs.existsSync(file)) return null;
+  const original = fs.readFileSync(file, 'utf8');
+  let updated = original;
+  if (/^pauseOnLostFocus:true\s*$/m.test(updated)) {
+    updated = updated.replace(/^pauseOnLostFocus:true\s*$/m, 'pauseOnLostFocus:false');
+  } else if (/^pauseOnLostFocus:false\s*$/m.test(updated)) {
+    return null;
+  } else {
+    updated = updated.replace(/\s*$/, '\n') + 'pauseOnLostFocus:false\n';
+  }
+  if (updated === original) return null;
+  const backup = path.join(RUNTIME_DIR, `options-backup-${timestamp()}.txt`);
+  fs.writeFileSync(backup, original);
+  fs.writeFileSync(file, updated);
+  return { backup, file };
+}
+
+function restoreOptionsBackup(workspace, backup) {
+  if (!backup) return false;
+  try {
+    if (!fs.existsSync(backup)) return false;
+    const file = optionsFilePath(workspace);
+    fs.writeFileSync(file, fs.readFileSync(backup));
+    fs.unlinkSync(backup);
+    return true;
+  } catch (e) {
+    log('restoreOptionsBackup failed', e.message);
+    return false;
+  }
+}
+
 function readGuiScale(workspace) {
   try {
     const text = fs.readFileSync(path.join(workspace, 'run', 'options.txt'), 'utf8');
@@ -329,6 +366,7 @@ function latestLogPath(workspace) {
 function analyzeLog(workspace) {
   const text = readTextSafe(latestLogPath(workspace));
   const resourceReady = /Sound engine started/i.test(text) && /textures\/atlas\/gui\.png-atlas/i.test(text);
+  const entityAnimationsLoaded = /Loaded \d+ entity animations/i.test(text);
   const joinRe = /(joined the game|logged in with entity id)/gi;
   const leaveRe = /(left the game|Stopping singleplayer server|Stopping server)/gi;
   let lastJoin = -1;
@@ -346,6 +384,7 @@ function analyzeLog(workspace) {
     log_size_chars: logSize,
     log_mtime_ms: windowMtime,
     resource_ready: resourceReady,
+    entity_animations_loaded: entityAnimationsLoaded,
     world_active: worldActive,
     last_join_marker: lastJoin >= 0 ? text.slice(Math.max(0, lastJoin - 60), lastJoin + 80).split(/\r?\n/).pop().trim() : null,
     last_leave_marker: lastLeave >= 0 ? text.slice(Math.max(0, lastLeave - 60), lastLeave + 80).split(/\r?\n/).pop().trim() : null,
@@ -534,6 +573,8 @@ async function handleDevStart(args) {
     }
     if (!Array.isArray(launchArgs) || launchArgs.length === 0) launchArgs = ['runClient', '--no-daemon'];
     launchArgs = launchArgs.map((a) => String(a));
+    const background = args.background === true;
+    const disablePause = args.disable_pause_on_lost_focus === true || background;
 
     const previous = readState();
     if (previous) {
@@ -542,7 +583,19 @@ async function handleDevStart(args) {
           state: previous,
         });
       }
+      if (previous.options_backup) restoreOptionsBackup(previous.workspace || workspace, previous.options_backup);
       clearState();
+    }
+
+    let optionsBackup = null;
+    if (disablePause) {
+      const mod = disablePauseOnLostFocus(workspace);
+      if (mod) optionsBackup = mod.backup;
+    }
+    let previousForegroundHwnd = 0;
+    if (background) {
+      const fg = await runHelper({ cmd: 'foreground' }, 10000).catch(() => null);
+      if (fg && fg.ok) previousForegroundHwnd = Number(fg.hwnd) || 0;
     }
 
     const logPath = path.join(LOGS_DIR, `start-${timestamp()}.log`);
@@ -574,6 +627,7 @@ async function handleDevStart(args) {
     child.unref();
     const rootPid = child.pid;
     if (!rootPid) {
+      if (optionsBackup) restoreOptionsBackup(workspace, optionsBackup);
       throw appError('GRADLE_START_FAILED', 'Failed to spawn cmd.exe for gradlew.bat.', { log_path: logPath, log_tail: tailLines(logPath) });
     }
 
@@ -582,6 +636,9 @@ async function handleDevStart(args) {
       window_title_contains: titleContains,
       launch_args: launchArgs,
       launch_command: cmdLine,
+      background,
+      options_backup: optionsBackup,
+      previous_foreground_hwnd: previousForegroundHwnd,
       root_pid: rootPid,
       gradle_pid: null,
       minecraft_pid: null,
@@ -664,6 +721,23 @@ async function handleDevStart(args) {
             addTracked(state, pg.process, 'minecraft');
           }
         }
+        if (background) {
+          // Restore a minimized/hidden GLFW window without activating it. PrintWindow
+          // needs the window to have rendered at least once, and PostMessage works
+          // without activation, so the user's foreground application is not disturbed.
+          const restoreRes = await runHelper({ cmd: 'restore_background', pid: state.minecraft_pid, title_contains: titleContains }, 15000).catch(() => null);
+          if (restoreRes && restoreRes.window) windowRes = restoreRes;
+          // If Windows activated the game window on launch, hand focus back to the
+          // window the user had before starting the background test client.
+          if (previousForegroundHwnd && windowRes && windowRes.window) {
+            const fgRes = await runHelper({
+              cmd: 'restore_foreground',
+              hwnd: previousForegroundHwnd,
+              avoid_hwnd: windowRes.window.hwnd,
+            }, 10000).catch(() => null);
+            state.foreground_restored = !!(fgRes && fgRes.restored);
+          }
+        }
         writeState(state);
         break;
       }
@@ -686,6 +760,10 @@ async function handleDevStart(args) {
     if (!windowRes) {
       state.status = 'failed';
       state.failure_code = failureCode || 'WINDOW_TIMEOUT';
+      if (failureCode && failureCode !== 'WINDOW_TIMEOUT' && state.options_backup) {
+        restoreOptionsBackup(workspace, state.options_backup);
+        state.options_backup = null;
+      }
       writeState(state);
       const err = appError(
         failureCode || 'WINDOW_TIMEOUT',
@@ -725,6 +803,9 @@ async function handleDevStart(args) {
     return okResult({
       ok: true,
       workspace,
+      background: state.background,
+      hidden: !!state.hidden,
+      options_backup: state.options_backup || null,
       launch_args: launchArgs,
       launch_command: cmdLine,
       log_path: logPath,
@@ -779,10 +860,14 @@ async function handleDevStop() {
     }
   }
   await sleep(300);
+  const optionsRestored = state.options_backup
+    ? restoreOptionsBackup(state.workspace || DEFAULT_WORKSPACE, state.options_backup)
+    : false;
   clearState();
   return okResult({
     ok: true,
     stopped: terminated.length > 0,
+    options_restored: optionsRestored,
     workspace: state.workspace,
     log_path: state.start_log || null,
     managed_pids: {
@@ -852,6 +937,7 @@ async function handleKey(args) {
   if (!['press', 'down', 'up'].includes(action)) throw appError('BAD_REQUEST', 'action must be one of: press, down, up');
   const holdMs = clampInt(args.hold_ms, 0, 10000, 60);
   const waitMs = clampInt(args.wait_ms, 0, 120000, 0);
+  const background = args.background === true;
   const state = readState();
   const selector = targetSelector(state, { workspace: args.workspace, title_contains: args.title_contains, pid: args.pid });
   const ws = selector.workspace;
@@ -863,17 +949,21 @@ async function handleKey(args) {
     action,
     hold_ms: holdMs,
     wait_ms: waitMs,
+    background,
   }, 30000);
   const payload = makeBaseResult(res, state, ws);
-  for (const k of ['sent', 'key', 'vk', 'action', 'modifiers']) {
+  for (const k of ['sent', 'key', 'vk', 'action', 'modifiers', 'background', 'focused_before_send', 'send_input_count', 'post_message_count']) {
     if (res[k] !== undefined) payload[k] = res[k];
   }
-  if (!res.ok || !res.sent) {
+  const lostFocus = !background && res.focused === false;
+  if (!res.ok || !res.sent || lostFocus) {
     return errorResult({
       ...payload,
       ok: false,
-      error_code: res.error_code || 'KEY_SEND_FAILED',
-      message: res.message || 'Keyboard input was not sent.',
+      error_code: res.error_code || (lostFocus ? 'WINDOW_NOT_FOREGROUND' : 'KEY_SEND_FAILED'),
+      message: res.message || (lostFocus
+        ? 'Minecraft window lost foreground while sending keyboard input.'
+        : 'Keyboard input was not sent.'),
     });
   }
   return okResult(payload);
@@ -894,6 +984,7 @@ async function handleMouse(args) {
   if (!['move', 'click', 'down', 'up'].includes(action)) throw appError('BAD_REQUEST', 'action must be one of: move, click, down, up');
   const holdMs = clampInt(args.hold_ms, 0, 10000, 50);
   const waitMs = clampInt(args.wait_ms, 0, 120000, 0);
+  const background = args.background === true;
   const res = await runHelper({
     cmd: 'send_mouse',
     ...selector,
@@ -904,17 +995,21 @@ async function handleMouse(args) {
     action,
     hold_ms: holdMs,
     wait_ms: waitMs,
+    background,
   }, 30000);
   const payload = makeBaseResult(res, state, ws);
-  for (const k of ['sent', 'action', 'button', 'space', 'input', 'screen_point', 'window_rect', 'client_rect']) {
+  for (const k of ['sent', 'action', 'button', 'space', 'input', 'screen_point', 'window_rect', 'client_rect', 'background', 'focused_before_send', 'send_input_counts', 'cursor_pos', 'client_point', 'post_message_count']) {
     if (res[k] !== undefined) payload[k] = res[k];
   }
-  if (!res.ok || !res.sent) {
+  const lostFocus = !background && res.focused === false;
+  if (!res.ok || !res.sent || lostFocus) {
     return errorResult({
       ...payload,
       ok: false,
-      error_code: res.error_code || 'MOUSE_SEND_FAILED',
-      message: res.message || 'Mouse input was not sent.',
+      error_code: res.error_code || (lostFocus ? 'WINDOW_NOT_FOREGROUND' : 'MOUSE_SEND_FAILED'),
+      message: res.message || (lostFocus
+        ? 'Minecraft window lost foreground while sending mouse input.'
+        : 'Mouse input was not sent.'),
     });
   }
   return okResult(payload);
@@ -940,12 +1035,16 @@ async function handleWaitScreen(args) {
   if (!rawTarget) throw appError('BAD_REQUEST', 'target is required (main_menu | world | inventory | or a window title substring).');
   const timeoutMs = clampInt(args.timeout_ms, 200, 3600000, 120000);
   const pollMs = clampInt(args.poll_interval_ms, 50, 10000, 400);
+  const background = args.background === true;
   const state = readState();
   const ws = stateWorkspace(state);
   const target = normalizeScreenTarget(rawTarget);
   const start = Date.now();
   let lastSummary = null;
   let baseline = target.kind === 'inventory' ? loadBaseline(ws) : null;
+  let mainMenuReadySince = 0;
+  let worldReadySince = 0;
+  const screenSettleMs = 1800;
 
   while (Date.now() - start < timeoutMs) {
     if (target.kind === 'window_title') {
@@ -982,47 +1081,78 @@ async function handleWaitScreen(args) {
     const log = analyzeLog(ws);
 
     if (target.kind === 'main_menu') {
-      lastSummary = {
-        reason: 'waiting_main_menu',
-        ready: log.resource_ready,
-        world_active: log.world_active,
-        window_state: makeBaseResult(res, state, ws),
-        log,
-      };
-      if (log.resource_ready && !log.world_active) {
-        return okResult({
-          ok: true,
-          target: 'main_menu',
-          elapsed_ms: Date.now() - start,
+      // "Sound engine started" + gui atlas appear while the Mojang loading overlay is
+      // still on screen. The last loading log line is "Loaded N entity animations";
+      // wait for that plus a short settle period so the main menu is actually rendered.
+      const ready = log.resource_ready && log.entity_animations_loaded && !log.world_active;
+      if (ready) {
+        if (!mainMenuReadySince) mainMenuReadySince = Date.now();
+        const settleRemaining = screenSettleMs - (Date.now() - mainMenuReadySince);
+        if (settleRemaining <= 0) {
+          return okResult({
+            ok: true,
+            target: 'main_menu',
+            elapsed_ms: Date.now() - start,
+            window_state: makeBaseResult(res, state, ws),
+            log_state: log,
+          });
+        }
+        lastSummary = {
+          reason: 'settling_main_menu',
+          settle_remaining_ms: settleRemaining,
           window_state: makeBaseResult(res, state, ws),
-          log_state: log,
-        });
+          log,
+        };
+      } else {
+        mainMenuReadySince = 0;
+        lastSummary = {
+          reason: 'waiting_main_menu',
+          ready: log.resource_ready,
+          entity_animations_loaded: log.entity_animations_loaded,
+          world_active: log.world_active,
+          window_state: makeBaseResult(res, state, ws),
+          log,
+        };
       }
       await sleep(pollMs);
       continue;
     }
 
     if (target.kind === 'world') {
-      lastSummary = {
-        reason: 'waiting_world',
-        world_active: log.world_active,
-        window_state: makeBaseResult(res, state, ws),
-        log,
-      };
       if (log.world_active) {
-        // Store a world baseline when the window is in foreground so inventory detection has a reference.
-        if (res.window && res.window.foreground) {
-          const g = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18 }, 15000).catch(() => null);
-          if (g && g.ok) saveBaseline(ws, g);
+        if (!worldReadySince) worldReadySince = Date.now();
+        const settleRemaining = screenSettleMs - (Date.now() - worldReadySince);
+        if (settleRemaining <= 0) {
+          // Store a world baseline so inventory detection has a reference. In background
+          // mode PrintWindow works even when the window is hidden/unfocused.
+          if (background || (res.window && res.window.foreground)) {
+            const g = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18, background }, 15000).catch(() => null);
+            if (g && g.ok) saveBaseline(ws, g);
+          }
+          return okResult({
+            ok: true,
+            target: 'world',
+            elapsed_ms: Date.now() - start,
+            window_state: makeBaseResult(res, state, ws),
+            log_state: log,
+            baseline_saved: !!loadBaseline(ws),
+          });
         }
-        return okResult({
-          ok: true,
-          target: 'world',
-          elapsed_ms: Date.now() - start,
+        lastSummary = {
+          reason: 'settling_world',
+          settle_remaining_ms: settleRemaining,
+          world_active: true,
           window_state: makeBaseResult(res, state, ws),
-          log_state: log,
-          baseline_saved: !!loadBaseline(ws),
-        });
+          log,
+        };
+      } else {
+        worldReadySince = 0;
+        lastSummary = {
+          reason: 'waiting_world',
+          world_active: false,
+          window_state: makeBaseResult(res, state, ws),
+          log,
+        };
       }
       await sleep(pollMs);
       continue;
@@ -1034,7 +1164,7 @@ async function handleWaitScreen(args) {
       await sleep(pollMs);
       continue;
     }
-    if (!res.window.foreground) {
+    if (!background && !res.window.foreground) {
       const focused = await focusManaged(selector);
       if (!focused.ok || !focused.focused) {
         lastSummary = { reason: 'window_not_foreground', window_state: makeBaseResult(focused, state, ws) };
@@ -1043,7 +1173,7 @@ async function handleWaitScreen(args) {
       }
       res = focused;
     }
-    const grid = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18 }, 15000).catch((e) => ({ ok: false, error_code: 'HELPER_ERROR', message: e.message }));
+    const grid = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18, background }, 15000).catch((e) => ({ ok: false, error_code: 'HELPER_ERROR', message: e.message }));
     if (!grid.ok) {
       lastSummary = { reason: 'grid_failed', error_code: grid.error_code, message: grid.message, window_state: makeBaseResult(res, state, ws), log };
       await sleep(pollMs);
@@ -1090,6 +1220,7 @@ async function handleWaitScreen(args) {
 async function handleOpenInventory(args) {
   const timeoutMs = clampInt(args.timeout_ms, 500, 120000, 8000);
   const pollMs = clampInt(args.poll_interval_ms, 50, 2000, 200);
+  const background = args.background === true;
   const state = readState();
   const selector = targetSelector(state);
   const ws = selector.workspace;
@@ -1114,18 +1245,21 @@ async function handleOpenInventory(args) {
     });
   }
 
-  const focused = await focusManaged(selector);
-  if (!focused.ok || !focused.focused) {
-    return errorResult({
-      ok: false,
-      error_code: focused.error_code || 'WINDOW_NOT_FOREGROUND',
-      message: focused.message || 'Minecraft window could not be restored/activated; no key was sent.',
-      window_state: makeBaseResult(focused, state, ws),
-      log_state: log,
-    });
+  let focused = res;
+  if (!background) {
+    focused = await focusManaged(selector);
+    if (!focused.ok || !focused.focused) {
+      return errorResult({
+        ok: false,
+        error_code: focused.error_code || 'WINDOW_NOT_FOREGROUND',
+        message: focused.message || 'Minecraft window could not be restored/activated; no key was sent.',
+        window_state: makeBaseResult(focused, state, ws),
+        log_state: log,
+      });
+    }
   }
 
-  const baselineGrid = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18 }, 15000);
+  const baselineGrid = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18, background }, 15000);
   if (!baselineGrid.ok) {
     return errorResult({
       ok: false,
@@ -1136,12 +1270,12 @@ async function handleOpenInventory(args) {
   }
   saveBaseline(ws, baselineGrid);
 
-  // If a previous world baseline exists and the current frame already differs, the inventory (or another screen) may already be open.
-  const sendRes = await runHelper({ cmd: 'send_key', ...selector, key: 'E', modifiers: [], action: 'press', hold_ms: 60, wait_ms: 0 }, 20000);
-  if (!sendRes.ok || !sendRes.sent) {
+  const sendRes = await runHelper({ cmd: 'send_key', ...selector, key: 'E', modifiers: [], action: 'press', hold_ms: 60, wait_ms: 0, background }, 20000);
+  const sendLostFocus = !background && sendRes.focused === false;
+  if (!sendRes.ok || !sendRes.sent || sendLostFocus) {
     return errorResult({
       ok: false,
-      error_code: sendRes.error_code || 'KEY_SEND_FAILED',
+      error_code: sendRes.error_code || (sendLostFocus ? 'WINDOW_NOT_FOREGROUND' : 'KEY_SEND_FAILED'),
       message: sendRes.message || 'Failed to send E key to Minecraft.',
       window_state: makeBaseResult(sendRes, state, ws),
       log_state: analyzeLog(ws),
@@ -1153,9 +1287,9 @@ async function handleOpenInventory(args) {
   let lastGrid = null;
   while (Date.now() - start < timeoutMs) {
     await sleep(pollMs);
-    const grid = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18 }, 15000).catch((e) => ({ ok: false, error_code: 'HELPER_ERROR', message: e.message }));
+    const grid = await runHelper({ cmd: 'grid', ...selector, cols: 32, rows: 18, background }, 15000).catch((e) => ({ ok: false, error_code: 'HELPER_ERROR', message: e.message }));
     if (!grid.ok) {
-      if (grid.error_code === 'WINDOW_NOT_FOREGROUND') {
+      if (!background && grid.error_code === 'WINDOW_NOT_FOREGROUND') {
         const refocus = await focusManaged(selector);
         if (!refocus.ok || !refocus.focused) {
           return errorResult({
@@ -1180,7 +1314,7 @@ async function handleOpenInventory(args) {
     if (isInventoryDiff(lastDiff)) {
       await sleep(250);
       const outPath = path.join(SHOTS_DIR, `inventory-${timestamp()}.png`);
-      const shot = await runHelper({ cmd: 'screenshot', ...selector, output_path: outPath, overwrite: false }, 20000);
+      const shot = await runHelper({ cmd: 'screenshot', ...selector, output_path: outPath, overwrite: false, background }, 20000);
       if (!shot.ok) {
         return errorResult({
           ok: false,
@@ -1193,6 +1327,7 @@ async function handleOpenInventory(args) {
       return okResult({
         ok: true,
         in_world: true,
+        background,
         key_sent: 'E',
         elapsed_ms: Date.now() - start,
         diff: lastDiff,
@@ -1202,6 +1337,7 @@ async function handleOpenInventory(args) {
           height: shot.height,
           size_bytes: shot.size_bytes,
           captured_rect: shot.captured_rect,
+          capture_method: shot.capture_method,
         },
         window_state: makeBaseResult(shot, state, ws),
         log_state: analyzeLog(ws),
@@ -1215,6 +1351,7 @@ async function handleOpenInventory(args) {
     message: `Sent E while in world, but the game window did not change enough to look like an opened inventory within ${timeoutMs}ms. The game may have another screen/chat open, the key may have been ignored, or the screen did not render.`,
     last_diff: lastDiff,
     key_sent: 'E',
+    background,
     window_state: lastGrid ? makeBaseResult(lastGrid, state, ws) : makeBaseResult(focused, state, ws),
     log_state: analyzeLog(ws),
   });
@@ -1227,6 +1364,7 @@ async function handleScreenshot(args) {
   if (!['window', 'mod_latest'].includes(source)) throw appError('BAD_REQUEST', 'source must be one of: window, mod_latest');
   const crop = normalizeCrop(args.crop);
   const overwrite = args.overwrite === true;
+  const background = args.background === true;
   const state = readState();
   const selector = targetSelector(state);
   const ws = selector.workspace;
@@ -1287,6 +1425,7 @@ async function handleScreenshot(args) {
     ...selector,
     output_path: outPath,
     overwrite,
+    background,
     ...(crop ? { crop } : {}),
   }, 30000);
   const payload = makeBaseResult(res, state, ws);
@@ -1302,6 +1441,7 @@ async function handleScreenshot(args) {
     ...payload,
     ok: true,
     source: 'window',
+    background: res.background === true,
     path: res.path,
     width: res.width,
     height: res.height,
@@ -1353,6 +1493,8 @@ const TOOLS = [
         launch_args: { type: 'array', items: { type: 'string' }, description: '传给 gradlew.bat 的参数，默认 ["runClient","--no-daemon"]' },
         wait_window_timeout_ms: { type: 'integer', description: '等待窗口出现的超时毫秒数，默认 300000' },
         window_title_contains: { type: 'string', description: '窗口标题匹配子串，默认 "' + DEFAULT_TITLE + '"' },
+        background: { type: 'boolean', description: '后台测试模式：不激活窗口；临时把 run/options.txt 的 pauseOnLostFocus 改为 false（停止时恢复），若启动时窗口被系统激活则把焦点还给原窗口；配合 background:true 的输入/截图工具使用' },
+        disable_pause_on_lost_focus: { type: 'boolean', description: '临时关闭 pauseOnLostFocus，停止时恢复原 options.txt' },
       },
     },
   },
@@ -1382,7 +1524,7 @@ const TOOLS = [
   },
   {
     name: 'minecraft_key',
-    description: '通过 Windows SendInput 向已激活的 Minecraft 窗口发送键盘输入。参数：按键名（如 E、F8、ESC、ENTER、W）、修饰键数组（ctrl/shift/alt）、动作（press/down/up）、hold_ms、wait_ms。若无法激活目标窗口则不发送，避免误输入到其他程序。',
+    description: '向 Minecraft 窗口发送键盘输入。默认通过 Windows SendInput 发送到已激活窗口；background=true 时用 PostMessage 直接发给窗口，不激活、不抢焦点。参数：按键名（如 E、F8、ESC、ENTER、W）、修饰键数组（ctrl/shift/alt）、动作（press/down/up）、hold_ms、wait_ms。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1391,13 +1533,14 @@ const TOOLS = [
         action: { type: 'string', enum: ['press', 'down', 'up'], description: '默认 press' },
         hold_ms: { type: 'integer', description: '按下保持时间，默认 60' },
         wait_ms: { type: 'integer', description: '发送后等待毫秒，默认 0' },
+        background: { type: 'boolean', description: '后台模式：用 PostMessage 直接发给窗口，不激活窗口、不抢焦点' },
       },
       required: ['key'],
     },
   },
   {
     name: 'minecraft_mouse',
-    description: '通过 Windows SendInput 向 Minecraft 窗口发送鼠标移动/点击。支持坐标空间 window（相对可见窗口左上角）、client（相对游戏客户区左上角，像素为物理像素，Minecraft 会自动应用自身 GUI 缩放）、screen（桌面物理像素）；只在目标窗口矩形内发送，不会点击其他窗口。',
+    description: '向 Minecraft 窗口发送鼠标移动/点击。默认通过 Windows SendInput 发送到已激活窗口；background=true 时用 PostMessage 发给客户区，不激活、不抢焦点。支持坐标空间 window（相对可见窗口左上角）、client（相对游戏客户区左上角，物理像素，Minecraft 自动应用 GUI 缩放）、screen（桌面物理像素）；只在目标窗口矩形内发送，不会点击其他窗口。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1408,37 +1551,40 @@ const TOOLS = [
         action: { type: 'string', enum: ['move', 'click', 'down', 'up'], description: '默认 click' },
         hold_ms: { type: 'integer', description: '点击按住时长，默认 50' },
         wait_ms: { type: 'integer', description: '发送后等待毫秒，默认 0' },
+        background: { type: 'boolean', description: '后台模式：用 PostMessage 发给窗口客户区，不激活窗口、不抢焦点' },
       },
       required: ['x', 'y'],
     },
   },
   {
     name: 'minecraft_wait_screen',
-    description: '轮询等待目标窗口标题或界面标识：target 可为 "main_menu"、"world"、"inventory" 或窗口标题子串。超时可配置。main_menu/world 基于当前运行日志判断；inventory 通过世界基线帧与当前帧的窗口采样差异判断。',
+    description: '轮询等待目标窗口标题或界面标识：target 可为 "main_menu"、"world"、"inventory" 或窗口标题子串。超时可配置。main_menu 等待资源加载完成（Sound engine + gui atlas + entity animations）并稳定 1.8s；world 等待日志出现加入世界标记并稳定 1.8s；inventory 通过世界基线帧与当前帧的窗口采样差异判断。background=true 时用 PrintWindow 采样，不激活窗口。',
     inputSchema: {
       type: 'object',
       properties: {
         target: { type: 'string', description: 'main_menu | world | inventory | 窗口标题子串' },
         timeout_ms: { type: 'integer', description: '超时毫秒，默认 120000' },
         poll_interval_ms: { type: 'integer', description: '轮询间隔毫秒，默认 400' },
+        background: { type: 'boolean', description: '后台模式：inventory 判定用 PrintWindow 采样，不激活窗口' },
       },
       required: ['target'],
     },
   },
   {
     name: 'minecraft_open_inventory',
-    description: '确认 Minecraft 已在世界内并激活窗口，向游戏发送 E 打开背包，等待窗口画面出现显著变化，截取背包界面窗口截图并返回截图绝对路径。若尚未进入世界则返回 NOT_IN_WORLD 且不发送任何按键。',
+    description: '确认 Minecraft 已在世界内，向游戏发送 E 打开背包，等待窗口画面出现显著变化，截取背包界面窗口截图并返回截图绝对路径。默认会先激活窗口；background=true 时不激活窗口，用 PostMessage 发 E、PrintWindow 采样和截图。若尚未进入世界则返回 NOT_IN_WORLD 且不发送任何按键。',
     inputSchema: {
       type: 'object',
       properties: {
         timeout_ms: { type: 'integer', description: '等待背包出现的超时毫秒，默认 8000' },
         poll_interval_ms: { type: 'integer', description: '轮询间隔毫秒，默认 200' },
+        background: { type: 'boolean', description: '后台模式：不激活窗口，用 PostMessage 发 E、PrintWindow 采样和截图' },
       },
     },
   },
   {
     name: 'minecraft_screenshot',
-    description: '截图。source=window 时只截取 Minecraft 窗口矩形（自动恢复/移回/激活，绝不截取整个桌面）；source=mod_latest 时查找 run/screenshots 下最新的 efb-ui-*.png。支持 filename、crop {x,y,width,height}、overwrite，返回绝对路径、宽高和文件大小。',
+    description: '截图。source=window 时只截取 Minecraft 窗口矩形（默认自动恢复/移回/激活；background=true 时用 PrintWindow 截取，不激活窗口、不抢焦点；绝不截取整个桌面）；source=mod_latest 时查找 run/screenshots 下最新的 efb-ui-*.png。支持 filename、crop {x,y,width,height}、overwrite，返回绝对路径、宽高和文件大小。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1455,6 +1601,7 @@ const TOOLS = [
           required: ['x', 'y', 'width', 'height'],
         },
         overwrite: { type: 'boolean', description: '默认 false' },
+        background: { type: 'boolean', description: '后台模式：用 PrintWindow 截取窗口，不激活窗口、不抢焦点（窗口隐藏时也可用）' },
       },
     },
   },
@@ -1532,7 +1679,7 @@ function handleRequest(msg) {
         protocolVersion: params?.protocolVersion || '2025-06-18',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: 'Windows Minecraft NeoForge dev client automation. Workflow: minecraft_dev_start -> minecraft_wait_screen(world/main_menu) -> minecraft_window_focus -> minecraft_wait_screen("world") -> minecraft_open_inventory -> minecraft_screenshot -> minecraft_dev_stop. Screenshots only capture the managed Minecraft window. Read the minecraft-dev-client skill for details.',
+        instructions: 'Windows Minecraft NeoForge dev client automation. Recommended non-intrusive background workflow (does not steal focus): minecraft_dev_start {background:true} -> minecraft_wait_screen {target:"main_menu"} -> minecraft_screenshot {background:true} -> minecraft_mouse {background:true} to enter a world -> minecraft_wait_screen {target:"world", background:true} -> minecraft_open_inventory {background:true} -> minecraft_dev_stop. Foreground mode (minecraft_window_focus + SendInput) is available when explicit activation is required. Screenshots only capture the managed Minecraft window. Read the minecraft-dev-client skill for details.',
       },
     });
     return;

@@ -61,6 +61,32 @@ namespace EscapeFromBlockovMcp
         private static extern bool IsWindowVisible(IntPtr hWnd);
 
         [DllImport("user32.dll")]
+        private static extern bool IsWindowEnabled(IntPtr hWnd);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetParent(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WINDOWPLACEMENT
+        {
+            public int length;
+            public int flags;
+            public int showCmd;
+            public POINT ptMinPosition;
+            public POINT ptMaxPosition;
+            public RECT rcNormalPosition;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+        [DllImport("user32.dll")]
         private static extern bool IsWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
@@ -80,6 +106,9 @@ namespace EscapeFromBlockovMcp
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
+        private static extern int DwmGetWindowAttributeInt(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -178,10 +207,36 @@ namespace EscapeFromBlockovMcp
         [DllImport("user32.dll")]
         private static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetCursorPos(int X, int Y);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+
         private const int SW_HIDE = 0;
         private const int SW_SHOWNORMAL = 1;
+        private const int SW_SHOWNOACTIVATE = 4;
         private const int SW_SHOW = 5;
         private const int SW_RESTORE = 9;
+
+        private const uint WM_KEYDOWN = 0x0100;
+        private const uint WM_KEYUP = 0x0101;
+        private const uint WM_MOUSEMOVE = 0x0200;
+        private const uint WM_LBUTTONDOWN = 0x0201;
+        private const uint WM_LBUTTONUP = 0x0202;
+        private const uint WM_RBUTTONDOWN = 0x0204;
+        private const uint WM_RBUTTONUP = 0x0205;
+        private const uint WM_MBUTTONDOWN = 0x0207;
+        private const uint WM_MBUTTONUP = 0x0208;
+        private const int MK_LBUTTON = 0x0001;
+        private const int MK_RBUTTON = 0x0002;
+        private const int MK_MBUTTON = 0x0010;
 
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
@@ -266,6 +321,12 @@ namespace EscapeFromBlockovMcp
                 switch (cmd)
                 {
                     case "state": response = HandleState(request); break;
+                    case "show_only": response = HandleShowOnly(request); break;
+                    case "foreground": response = HandleForeground(request); break;
+                    case "restore_foreground": response = HandleRestoreForeground(request); break;
+                    case "restore_background": response = HandleRestoreBackground(request); break;
+                    case "hide_window": response = HandleHideWindow(request); break;
+                    case "window_debug": response = HandleWindowDebug(request); break;
                     case "focus": response = HandleFocus(request); break;
                     case "send_key": response = HandleSendKey(request); break;
                     case "send_mouse": response = HandleSendMouse(request); break;
@@ -383,15 +444,24 @@ namespace EscapeFromBlockovMcp
             object value;
             if (dict != null && dict.TryGetValue(key, out value) && value != null)
             {
-                object[] arr = value as object[];
-                if (arr != null)
+                string single = value as string;
+                if (single != null)
                 {
-                    foreach (object o in arr) if (o != null) result.Add(Convert.ToString(o));
+                    if (single.Length > 0) result.Add(single);
                 }
                 else
                 {
-                    string s = Convert.ToString(value);
-                    if (!string.IsNullOrEmpty(s)) result.Add(s);
+                    // JavaScriptSerializer deserializes JSON arrays as ArrayList (not object[]).
+                    System.Collections.IEnumerable enumerable = value as System.Collections.IEnumerable;
+                    if (enumerable != null)
+                    {
+                        foreach (object o in enumerable) if (o != null) result.Add(Convert.ToString(o));
+                    }
+                    else
+                    {
+                        string s = Convert.ToString(value);
+                        if (!string.IsNullOrEmpty(s)) result.Add(s);
+                    }
                 }
             }
             return result;
@@ -1066,7 +1136,7 @@ namespace EscapeFromBlockovMcp
             {
                 SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                 SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                ShowWindow(hwnd, SW_SHOW);
+                if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_RESTORE);
                 SetForegroundWindow(hwnd);
                 SetFocus(hwnd);
                 Thread.Sleep(150);
@@ -1086,9 +1156,17 @@ namespace EscapeFromBlockovMcp
             }
             if (!IsWindowVisible(hwnd))
             {
-                ShowWindow(hwnd, SW_SHOW);
-                actions.Add("shown_hidden");
+                // Do not use SW_SHOW here: when the helper is launched with a hidden
+                // STARTUPINFO, ShowWindow(SW_SHOW) can clear WS_VISIBLE on this GLFW window.
+                // SW_RESTORE / SetWindowPos(SWP_SHOWWINDOW) reliably show it.
+                ShowWindow(hwnd, SW_RESTORE);
                 Thread.Sleep(80);
+                if (!IsWindowVisible(hwnd))
+                {
+                    SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    Thread.Sleep(80);
+                }
+                actions.Add("shown_hidden");
             }
 
             RECT raw = GetRawWindowRect(hwnd);
@@ -1131,7 +1209,16 @@ namespace EscapeFromBlockovMcp
                 Thread.Sleep(100);
             }
 
-            ShowWindow(hwnd, SW_SHOW);
+            if (!IsWindowVisible(hwnd) || IsIconic(hwnd))
+            {
+                ShowWindow(hwnd, SW_RESTORE);
+                Thread.Sleep(80);
+            }
+            if (!IsWindowVisible(hwnd))
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                Thread.Sleep(80);
+            }
             ActivateWindow(hwnd);
             bool focused = GetForegroundWindow() == hwnd;
             if (focused)
@@ -1167,6 +1254,182 @@ namespace EscapeFromBlockovMcp
         {
             TargetResult tr = FindTarget(req);
             return BuildStateDict(tr);
+        }
+
+        private static Dictionary<string, object> HandleForeground(Dictionary<string, object> req)
+        {
+            IntPtr fg = GetForegroundWindow();
+            uint pid = 0;
+            if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out pid);
+            Dictionary<string, object> res = new Dictionary<string, object>();
+            res["ok"] = true;
+            res["hwnd"] = fg.ToInt64();
+            res["title"] = fg != IntPtr.Zero ? GetWindowTitle(fg) : "";
+            res["pid"] = pid;
+            return res;
+        }
+
+        private static Dictionary<string, object> HandleRestoreForeground(Dictionary<string, object> req)
+        {
+            long targetLong = (long)GetDouble(req, "hwnd", 0);
+            long avoidLong = (long)GetDouble(req, "avoid_hwnd", 0);
+            IntPtr target = new IntPtr(targetLong);
+            IntPtr avoid = new IntPtr(avoidLong);
+            IntPtr current = GetForegroundWindow();
+            Dictionary<string, object> res = new Dictionary<string, object>();
+            res["ok"] = true;
+            res["current_hwnd"] = current.ToInt64();
+            res["target_hwnd"] = targetLong;
+            res["avoid_hwnd"] = avoidLong;
+            if (current != avoid)
+            {
+                res["restored"] = false;
+                res["reason"] = "game_is_not_foreground";
+                return res;
+            }
+            if (target == IntPtr.Zero || target == avoid || !IsWindow(target) || !IsWindowVisible(target))
+            {
+                res["restored"] = false;
+                res["reason"] = "previous_foreground_unavailable";
+                return res;
+            }
+            // Give focus back to the window that was foreground before the game started.
+            SetForegroundWindow(target);
+            Thread.Sleep(100);
+            res["restored"] = GetForegroundWindow() == target;
+            res["foreground_hwnd"] = GetForegroundWindow().ToInt64();
+            return res;
+        }
+
+        private static void EnsureRestoredNoActivate(IntPtr hwnd)
+        {
+            if (IsIconic(hwnd) || !IsWindowVisible(hwnd))
+            {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                Thread.Sleep(120);
+            }
+            if (!IsWindowVisible(hwnd))
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                Thread.Sleep(120);
+            }
+        }
+
+        private static Dictionary<string, object> HandleRestoreBackground(Dictionary<string, object> req)
+        {
+            TargetResult tr = FindTarget(req);
+            if (tr.Window == null)
+            {
+                Dictionary<string, object> earlyState = BuildStateDict(tr);
+                earlyState["ok"] = false;
+                return earlyState;
+            }
+            bool wasIconic = IsIconic(tr.Window.Hwnd);
+            bool wasVisible = IsWindowVisible(tr.Window.Hwnd);
+            EnsureRestoredNoActivate(tr.Window.Hwnd);
+            Dictionary<string, object> res = BuildStateDict(tr);
+            res["was_iconic"] = wasIconic;
+            res["was_visible"] = wasVisible;
+            res["restored_background"] = true;
+            return res;
+        }
+
+        private static Dictionary<string, object> HandleHideWindow(Dictionary<string, object> req)
+        {
+            TargetResult tr = FindTarget(req);
+            if (tr.Window == null)
+            {
+                Dictionary<string, object> earlyState = BuildStateDict(tr);
+                earlyState["ok"] = false;
+                return earlyState;
+            }
+            ShowWindow(tr.Window.Hwnd, SW_HIDE);
+            Thread.Sleep(50);
+            Dictionary<string, object> res = BuildStateDict(tr);
+            res["hidden"] = !IsWindowVisible(tr.Window.Hwnd);
+            return res;
+        }
+
+        private static Dictionary<string, object> HandleWindowDebug(Dictionary<string, object> req)
+        {
+            TargetResult tr = FindTarget(req);
+            if (tr.Window == null)
+            {
+                Dictionary<string, object> earlyState = BuildStateDict(tr);
+                earlyState["ok"] = false;
+                return earlyState;
+            }
+            IntPtr h = tr.Window.Hwnd;
+            Dictionary<string, object> res = new Dictionary<string, object>();
+            res["ok"] = true;
+            res["hwnd"] = h.ToInt64();
+            res["is_window"] = IsWindow(h);
+            res["visible"] = IsWindowVisible(h);
+            res["iconic"] = IsIconic(h);
+            res["enabled"] = IsWindowEnabled(h);
+            res["foreground"] = GetForegroundWindow() == h;
+            res["style"] = "0x" + GetWindowLongPtr(h, -16).ToInt64().ToString("X");
+            res["exstyle"] = "0x" + GetWindowLongPtr(h, -20).ToInt64().ToString("X");
+            res["parent"] = GetParent(h).ToInt64();
+            res["owner"] = GetWindow(h, 4).ToInt64(); // GW_OWNER
+            WINDOWPLACEMENT wp = new WINDOWPLACEMENT();
+            wp.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+            GetWindowPlacement(h, ref wp);
+            res["placement_show_cmd"] = wp.showCmd;
+            res["placement_flags"] = wp.flags;
+            int cloaked = -1;
+            try
+            {
+                int hr = DwmGetWindowAttributeInt(h, 14, out cloaked, 4); // DWMWA_CLOAKED
+                res["cloaked_hr"] = hr;
+            }
+            catch { }
+            res["cloaked"] = cloaked;
+
+            bool showRet = ShowWindow(h, SW_SHOW);
+            int showErr = Marshal.GetLastWin32Error();
+            Thread.Sleep(120);
+            res["show_ret"] = showRet;
+            res["show_err"] = showErr;
+            res["visible_after_show"] = IsWindowVisible(h);
+            res["style_after_show"] = "0x" + GetWindowLongPtr(h, -16).ToInt64().ToString("X");
+
+            bool restoreRet = ShowWindow(h, SW_RESTORE);
+            int restoreErr = Marshal.GetLastWin32Error();
+            Thread.Sleep(120);
+            res["restore_ret"] = restoreRet;
+            res["restore_err"] = restoreErr;
+            res["visible_after_restore"] = IsWindowVisible(h);
+            res["iconic_after_restore"] = IsIconic(h);
+
+            bool posRet = SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOZORDER | SWP_NOACTIVATE);
+            int posErr = Marshal.GetLastWin32Error();
+            Thread.Sleep(120);
+            res["setwindowpos_ret"] = posRet;
+            res["setwindowpos_err"] = posErr;
+            res["visible_after_setwindowpos"] = IsWindowVisible(h);
+            res["style_after_setwindowpos"] = "0x" + GetWindowLongPtr(h, -16).ToInt64().ToString("X");
+            res["foreground_after"] = GetForegroundWindow() == h;
+            return res;
+        }
+
+        private static Dictionary<string, object> HandleShowOnly(Dictionary<string, object> req)
+        {
+            TargetResult tr = FindTarget(req);
+            if (tr.Window == null)
+            {
+                Dictionary<string, object> earlyState = BuildStateDict(tr);
+                earlyState["ok"] = false;
+                return earlyState;
+            }
+            bool before = IsWindowVisible(tr.Window.Hwnd);
+            ShowWindow(tr.Window.Hwnd, SW_RESTORE);
+            Thread.Sleep(50);
+            bool after = IsWindowVisible(tr.Window.Hwnd);
+            Dictionary<string, object> res = BuildStateDict(tr);
+            res["visible_before"] = before;
+            res["visible_after"] = after;
+            return res;
         }
 
         private static Dictionary<string, object> HandleFocus(Dictionary<string, object> req)
@@ -1295,7 +1558,7 @@ namespace EscapeFromBlockovMcp
             return false;
         }
 
-        private static void SendKeyEvent(int vk, bool keyUp)
+        private static uint SendKeyEvent(int vk, bool keyUp)
         {
             INPUT input = new INPUT();
             input.type = INPUT_KEYBOARD;
@@ -1306,10 +1569,10 @@ namespace EscapeFromBlockovMcp
             if (IsExtendedKey(vk)) flags |= KEYEVENTF_EXTENDEDKEY;
             input.u.ki.dwFlags = flags;
             INPUT[] inputs = new INPUT[] { input };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+            return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
-        private static void SendMouseEvent(uint flags, int dx, int dy, uint data)
+        private static uint SendMouseEvent(uint flags, int dx, int dy, uint data)
         {
             INPUT input = new INPUT();
             input.type = INPUT_MOUSE;
@@ -1318,7 +1581,26 @@ namespace EscapeFromBlockovMcp
             input.u.mi.mouseData = data;
             input.u.mi.dwFlags = flags;
             INPUT[] inputs = new INPUT[] { input };
-            SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+            return SendInput(1, inputs, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        private static IntPtr MakeLParam(int low, int high)
+        {
+            return (IntPtr)((high << 16) | (low & 0xFFFF));
+        }
+
+        private static IntPtr KeyLParam(int vk, bool keyUp)
+        {
+            uint scan = MapVirtualKey((uint)vk, 0);
+            uint lp = 1u | (scan << 16);
+            if (IsExtendedKey(vk)) lp |= 1u << 24;
+            if (keyUp) lp |= (1u << 30) | (1u << 31);
+            return (IntPtr)(long)lp;
+        }
+
+        private static bool PostKeyMessage(IntPtr hwnd, int vk, bool keyUp)
+        {
+            return PostMessage(hwnd, keyUp ? WM_KEYUP : WM_KEYDOWN, (IntPtr)vk, KeyLParam(vk, keyUp));
         }
 
         private static Dictionary<string, object> HandleSendKey(Dictionary<string, object> req)
@@ -1356,6 +1638,53 @@ namespace EscapeFromBlockovMcp
             int holdMs = Math.Max(0, Math.Min(10000, GetInt(req, "hold_ms", 60)));
             int waitMs = Math.Max(0, Math.Min(120000, GetInt(req, "wait_ms", 0)));
 
+            if (GetBool(req, "background", false))
+            {
+                // Background mode: post keyboard messages directly to the window without
+                // activating it, so the user's foreground application is not disturbed.
+                IntPtr hwnd = tr.Window.Hwnd;
+                EnsureRestoredNoActivate(hwnd);
+                int postCount = 0;
+                bool postOk = true;
+                if (action == "press")
+                {
+                    foreach (int m in modifierVks) { if (PostKeyMessage(hwnd, m, false)) postCount++; else postOk = false; }
+                    Thread.Sleep(20);
+                    if (PostKeyMessage(hwnd, vk, false)) postCount++; else postOk = false;
+                    Thread.Sleep(holdMs);
+                    if (PostKeyMessage(hwnd, vk, true)) postCount++; else postOk = false;
+                    foreach (int m in modifierVks) { Thread.Sleep(15); if (PostKeyMessage(hwnd, m, true)) postCount++; else postOk = false; }
+                }
+                else if (action == "down")
+                {
+                    foreach (int m in modifierVks) { if (PostKeyMessage(hwnd, m, false)) postCount++; else postOk = false; }
+                    Thread.Sleep(20);
+                    if (PostKeyMessage(hwnd, vk, false)) postCount++; else postOk = false;
+                }
+                else
+                {
+                    if (PostKeyMessage(hwnd, vk, true)) postCount++; else postOk = false;
+                    foreach (int m in modifierVks) { Thread.Sleep(15); if (PostKeyMessage(hwnd, m, true)) postCount++; else postOk = false; }
+                }
+                if (waitMs > 0) Thread.Sleep(waitMs);
+                Dictionary<string, object> bres = BuildStateDict(tr);
+                bres["ok"] = postOk;
+                bres["sent"] = postOk;
+                bres["background"] = true;
+                bres["key"] = keyName;
+                bres["vk"] = vk;
+                bres["action"] = action;
+                bres["modifiers"] = GetStringList(req, "modifiers");
+                bres["post_message_count"] = postCount;
+                bres["focused"] = GetForegroundWindow() == hwnd;
+                if (!postOk)
+                {
+                    bres["error_code"] = "POST_MESSAGE_FAILED";
+                    bres["message"] = "PostMessage failed while sending background keyboard input.";
+                }
+                return bres;
+            }
+
             List<string> actions = new List<string>();
             bool moved;
             bool restored;
@@ -1369,25 +1698,41 @@ namespace EscapeFromBlockovMcp
                 return e;
             }
 
+            bool focusedBefore = GetForegroundWindow() == tr.Window.Hwnd;
+            if (!focusedBefore)
+            {
+                ActivateWindow(tr.Window.Hwnd);
+                focusedBefore = GetForegroundWindow() == tr.Window.Hwnd;
+            }
+            if (!focusedBefore)
+            {
+                Dictionary<string, object> e = BuildStateDict(tr);
+                e["ok"] = false;
+                e["error_code"] = "WINDOW_NOT_FOREGROUND";
+                e["message"] = "Minecraft window lost foreground right before keyboard input; no keyboard input was sent.";
+                return e;
+            }
+
+            uint sentCount = 0;
             if (action == "press")
             {
-                foreach (int m in modifierVks) SendKeyEvent(m, false);
+                foreach (int m in modifierVks) sentCount += SendKeyEvent(m, false);
                 Thread.Sleep(20);
-                SendKeyEvent(vk, false);
+                sentCount += SendKeyEvent(vk, false);
                 Thread.Sleep(holdMs);
-                SendKeyEvent(vk, true);
-                foreach (int m in modifierVks) { Thread.Sleep(15); SendKeyEvent(m, true); }
+                sentCount += SendKeyEvent(vk, true);
+                foreach (int m in modifierVks) { Thread.Sleep(15); sentCount += SendKeyEvent(m, true); }
             }
             else if (action == "down")
             {
-                foreach (int m in modifierVks) SendKeyEvent(m, false);
+                foreach (int m in modifierVks) sentCount += SendKeyEvent(m, false);
                 Thread.Sleep(20);
-                SendKeyEvent(vk, false);
+                sentCount += SendKeyEvent(vk, false);
             }
             else
             {
-                SendKeyEvent(vk, true);
-                foreach (int m in modifierVks) { Thread.Sleep(15); SendKeyEvent(m, true); }
+                sentCount += SendKeyEvent(vk, true);
+                foreach (int m in modifierVks) { Thread.Sleep(15); sentCount += SendKeyEvent(m, true); }
             }
             if (waitMs > 0) Thread.Sleep(waitMs);
 
@@ -1399,7 +1744,9 @@ namespace EscapeFromBlockovMcp
             res["action"] = action;
             res["modifiers"] = GetStringList(req, "modifiers");
             res["actions"] = actions;
+            res["focused_before_send"] = focusedBefore;
             res["focused"] = GetForegroundWindow() == tr.Window.Hwnd;
+            res["send_input_count"] = sentCount;
             return res;
         }
 
@@ -1428,6 +1775,108 @@ namespace EscapeFromBlockovMcp
             }
             int holdMs = Math.Max(0, Math.Min(10000, GetInt(req, "hold_ms", 50)));
             int waitMs = Math.Max(0, Math.Min(120000, GetInt(req, "wait_ms", 0)));
+
+            if (GetBool(req, "background", false))
+            {
+                // Background mode: post mouse messages to the client area without activating
+                // the window, so the user's foreground application is not disturbed.
+                IntPtr hwnd = tr.Window.Hwnd;
+                EnsureRestoredNoActivate(hwnd);
+                RECT bRaw = GetRawWindowRect(hwnd);
+                RECT bVis = GetVisibleWindowRect(hwnd, bRaw);
+                RECT bClient = GetClientScreenRect(hwnd);
+                int cw = bClient.Right - bClient.Left;
+                int ch = bClient.Bottom - bClient.Top;
+                int clientX;
+                int clientY;
+                if (space == "client")
+                {
+                    clientX = x;
+                    clientY = y;
+                }
+                else if (space == "window")
+                {
+                    int w = bVis.Right - bVis.Left;
+                    int h = bVis.Bottom - bVis.Top;
+                    if (x < 0 || y < 0 || x >= w || y >= h)
+                    {
+                        return Error("COORDINATES_OUT_OF_BOUNDS", "Window coordinates (" + x + "," + y + ") are outside window size " + w + "x" + h + ".");
+                    }
+                    POINT pt;
+                    pt.X = bVis.Left + x;
+                    pt.Y = bVis.Top + y;
+                    ScreenToClient(hwnd, ref pt);
+                    clientX = pt.X;
+                    clientY = pt.Y;
+                }
+                else if (space == "screen")
+                {
+                    if (x < bVis.Left || x >= bVis.Right || y < bVis.Top || y >= bVis.Bottom)
+                    {
+                        return Error("COORDINATES_OUT_OF_BOUNDS", "Screen coordinates are outside the Minecraft window; refusing to click other windows.");
+                    }
+                    POINT pt;
+                    pt.X = x;
+                    pt.Y = y;
+                    ScreenToClient(hwnd, ref pt);
+                    clientX = pt.X;
+                    clientY = pt.Y;
+                }
+                else
+                {
+                    return Error("BAD_REQUEST", "space must be one of: window, client, screen");
+                }
+                if (clientX < 0 || clientY < 0 || clientX >= cw || clientY >= ch)
+                {
+                    return Error("COORDINATES_OUT_OF_BOUNDS", "Background mouse input must target the Minecraft client area; resolved client point (" + clientX + "," + clientY + ") is outside " + cw + "x" + ch + ".");
+                }
+                IntPtr lp = MakeLParam(clientX, clientY);
+                int postCount = 0;
+                bool postOk = true;
+                if (PostMessage(hwnd, WM_MOUSEMOVE, IntPtr.Zero, lp)) postCount++; else postOk = false;
+                Thread.Sleep(60);
+                uint downMsg = 0;
+                uint upMsg = 0;
+                int downWParam = 0;
+                if (button == "left") { downMsg = WM_LBUTTONDOWN; upMsg = WM_LBUTTONUP; downWParam = MK_LBUTTON; }
+                else if (button == "right") { downMsg = WM_RBUTTONDOWN; upMsg = WM_RBUTTONUP; downWParam = MK_RBUTTON; }
+                else if (button == "middle") { downMsg = WM_MBUTTONDOWN; upMsg = WM_MBUTTONUP; downWParam = MK_MBUTTON; }
+                if (action == "click")
+                {
+                    if (downMsg != 0)
+                    {
+                        if (PostMessage(hwnd, downMsg, (IntPtr)downWParam, lp)) postCount++; else postOk = false;
+                        Thread.Sleep(holdMs);
+                        if (PostMessage(hwnd, upMsg, IntPtr.Zero, lp)) postCount++; else postOk = false;
+                    }
+                }
+                else if (action == "down")
+                {
+                    if (downMsg != 0) { if (PostMessage(hwnd, downMsg, (IntPtr)downWParam, lp)) postCount++; else postOk = false; }
+                }
+                else if (action == "up")
+                {
+                    if (upMsg != 0) { if (PostMessage(hwnd, upMsg, IntPtr.Zero, lp)) postCount++; else postOk = false; }
+                }
+                if (waitMs > 0) Thread.Sleep(waitMs);
+                Dictionary<string, object> bres = BuildStateDict(tr);
+                bres["ok"] = postOk;
+                bres["sent"] = postOk;
+                bres["background"] = true;
+                bres["action"] = action;
+                bres["button"] = button;
+                bres["space"] = space;
+                bres["input"] = new Dictionary<string, object> { { "x", x }, { "y", y } };
+                bres["client_point"] = new Dictionary<string, object> { { "x", clientX }, { "y", clientY } };
+                bres["post_message_count"] = postCount;
+                bres["focused"] = GetForegroundWindow() == hwnd;
+                if (!postOk)
+                {
+                    bres["error_code"] = "POST_MESSAGE_FAILED";
+                    bres["message"] = "PostMessage failed while sending background mouse input.";
+                }
+                return bres;
+            }
 
             List<string> actions = new List<string>();
             bool movedWindow;
@@ -1492,8 +1941,33 @@ namespace EscapeFromBlockovMcp
             int dx = (int)Math.Round(normX);
             int dy = (int)Math.Round(normY);
 
-            SendMouseEvent(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, dx, dy, 0);
-            Thread.Sleep(30);
+            bool focusedBefore = GetForegroundWindow() == tr.Window.Hwnd;
+            if (!focusedBefore)
+            {
+                ActivateWindow(tr.Window.Hwnd);
+                focusedBefore = GetForegroundWindow() == tr.Window.Hwnd;
+            }
+            if (!focusedBefore)
+            {
+                Dictionary<string, object> e = BuildStateDict(tr);
+                e["ok"] = false;
+                e["error_code"] = "WINDOW_NOT_FOREGROUND";
+                e["message"] = "Minecraft window lost foreground right before mouse input; no mouse input was sent.";
+                return e;
+            }
+
+            uint moveCount = SendMouseEvent(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, dx, dy, 0);
+            Thread.Sleep(60);
+            POINT cursorAfterMove;
+            GetCursorPos(out cursorAfterMove);
+            if (Math.Abs(cursorAfterMove.X - screenX) > 2 || Math.Abs(cursorAfterMove.Y - screenY) > 2)
+            {
+                // Some environments ignore absolute SendInput moves; SetCursorPos is an equivalent
+                // cursor move and still delivers normal mouse messages to the target window.
+                SetCursorPos(screenX, screenY);
+                Thread.Sleep(40);
+                GetCursorPos(out cursorAfterMove);
+            }
 
             uint downFlag = 0;
             uint upFlag = 0;
@@ -1501,19 +1975,21 @@ namespace EscapeFromBlockovMcp
             else if (button == "right") { downFlag = MOUSEEVENTF_RIGHTDOWN; upFlag = MOUSEEVENTF_RIGHTUP; }
             else if (button == "middle") { downFlag = MOUSEEVENTF_MIDDLEDOWN; upFlag = MOUSEEVENTF_MIDDLEUP; }
 
+            uint downCount = 0;
+            uint upCount = 0;
             if (action == "click")
             {
-                SendMouseEvent(downFlag, 0, 0, 0);
+                downCount = SendMouseEvent(downFlag, 0, 0, 0);
                 Thread.Sleep(holdMs);
-                SendMouseEvent(upFlag, 0, 0, 0);
+                upCount = SendMouseEvent(upFlag, 0, 0, 0);
             }
             else if (action == "down")
             {
-                SendMouseEvent(downFlag, 0, 0, 0);
+                downCount = SendMouseEvent(downFlag, 0, 0, 0);
             }
             else if (action == "up")
             {
-                SendMouseEvent(upFlag, 0, 0, 0);
+                upCount = SendMouseEvent(upFlag, 0, 0, 0);
             }
             if (waitMs > 0) Thread.Sleep(waitMs);
 
@@ -1528,7 +2004,10 @@ namespace EscapeFromBlockovMcp
             res["window_rect"] = RectToDict(vis);
             res["client_rect"] = RectToDict(client);
             res["actions"] = actions;
+            res["focused_before_send"] = focusedBefore;
             res["focused"] = GetForegroundWindow() == tr.Window.Hwnd;
+            res["send_input_counts"] = new Dictionary<string, object> { { "move", moveCount }, { "down", downCount }, { "up", upCount } };
+            res["cursor_pos"] = new Dictionary<string, object> { { "x", cursorAfterMove.X }, { "y", cursorAfterMove.Y } };
             return res;
         }
 
@@ -1581,7 +2060,7 @@ namespace EscapeFromBlockovMcp
         // Captures only the given region of the target window. Tries PrintWindow(PW_RENDERFULLCONTENT)
         // first so occluding windows are never captured; falls back to CopyFromScreen of the window
         // region only when the window is verified visible and foreground.
-        private static Bitmap CaptureRegion(IntPtr hwnd, RECT raw, RECT region, out string method)
+        private static Bitmap CaptureRegion(IntPtr hwnd, RECT raw, RECT region, bool allowScreenFallback, out string method)
         {
             int w = region.Right - region.Left;
             int h = region.Bottom - region.Top;
@@ -1614,6 +2093,10 @@ namespace EscapeFromBlockovMcp
                 {
                 }
             }
+            if (!allowScreenFallback)
+            {
+                throw new InvalidOperationException("PrintWindow could not capture the Minecraft window in background mode (window may not have rendered yet).");
+            }
             Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(bmp))
             {
@@ -1643,22 +2126,27 @@ namespace EscapeFromBlockovMcp
                 return e;
             }
 
+            bool background = GetBool(req, "background", false);
             List<string> actions = new List<string>();
-            bool moved;
-            bool restored;
-            bool focused = EnsureVisibleAndForeground(tr.Window.Hwnd, actions, out moved, out restored);
-            if (!focused)
+            if (!background)
             {
-                Dictionary<string, object> e = BuildStateDict(tr);
-                e["ok"] = false;
-                e["error_code"] = "WINDOW_NOT_FOREGROUND";
-                e["message"] = "Minecraft window could not be activated; refusing to capture the desktop or other windows.";
-                return e;
+                bool moved;
+                bool restored;
+                bool focused = EnsureVisibleAndForeground(tr.Window.Hwnd, actions, out moved, out restored);
+                if (!focused)
+                {
+                    Dictionary<string, object> e = BuildStateDict(tr);
+                    e["ok"] = false;
+                    e["error_code"] = "WINDOW_NOT_FOREGROUND";
+                    e["message"] = "Minecraft window could not be activated; refusing to capture the desktop or other windows.";
+                    return e;
+                }
             }
+            if (background) EnsureRestoredNoActivate(tr.Window.Hwnd);
             Thread.Sleep(120);
             RECT raw = GetRawWindowRect(tr.Window.Hwnd);
             RECT vis = GetVisibleWindowRect(tr.Window.Hwnd, raw);
-            if (!IsWindowVisibleOnScreen(tr.Window.Hwnd, vis))
+            if (!background && !IsWindowVisibleOnScreen(tr.Window.Hwnd, vis))
             {
                 Dictionary<string, object> e = Error("WINDOW_NOT_VISIBLE", "Minecraft window is hidden, minimized, or off-screen; refusing to capture the desktop or other windows.");
                 e["state"] = BuildStateDict(tr);
@@ -1667,7 +2155,7 @@ namespace EscapeFromBlockovMcp
             try
             {
                 string captureMethod;
-                using (Bitmap bmp = CaptureRegion(tr.Window.Hwnd, raw, vis, out captureMethod))
+                using (Bitmap bmp = CaptureRegion(tr.Window.Hwnd, raw, vis, !background, out captureMethod))
                 {
                     Bitmap output = bmp;
                     Dictionary<string, object> crop = GetDict(req, "crop");
@@ -1697,6 +2185,7 @@ namespace EscapeFromBlockovMcp
                         res["size_bytes"] = fi.Length;
                         res["captured_rect"] = RectToDict(vis);
                         res["capture_method"] = captureMethod;
+                        res["background"] = background;
                         res["actions"] = actions;
                         res["focused"] = GetForegroundWindow() == tr.Window.Hwnd;
                         return res;
@@ -1724,7 +2213,8 @@ namespace EscapeFromBlockovMcp
                 res["ok"] = false;
                 return res;
             }
-            if (GetForegroundWindow() != tr.Window.Hwnd)
+            bool background = GetBool(req, "background", false);
+            if (!background && GetForegroundWindow() != tr.Window.Hwnd)
             {
                 Dictionary<string, object> e = BuildStateDict(tr);
                 e["ok"] = false;
@@ -1734,10 +2224,11 @@ namespace EscapeFromBlockovMcp
             }
             int cols = Math.Max(4, Math.Min(64, GetInt(req, "cols", 32)));
             int rows = Math.Max(4, Math.Min(64, GetInt(req, "rows", 18)));
+            if (background) EnsureRestoredNoActivate(tr.Window.Hwnd);
             RECT raw = GetRawWindowRect(tr.Window.Hwnd);
             RECT vis = GetVisibleWindowRect(tr.Window.Hwnd, raw);
             RECT client = GetClientScreenRect(tr.Window.Hwnd);
-            if (!IsWindowVisibleOnScreen(tr.Window.Hwnd, vis))
+            if (!background && !IsWindowVisibleOnScreen(tr.Window.Hwnd, vis))
             {
                 Dictionary<string, object> e = BuildStateDict(tr);
                 e["ok"] = false;
@@ -1752,7 +2243,7 @@ namespace EscapeFromBlockovMcp
             try
             {
                 string captureMethod;
-                using (Bitmap bmp = CaptureRegion(tr.Window.Hwnd, raw, client, out captureMethod))
+                using (Bitmap bmp = CaptureRegion(tr.Window.Hwnd, raw, client, !background, out captureMethod))
                 {
                     int[] cells = new int[cols * rows];
                     double brightnessSum = 0.0;
@@ -1794,6 +2285,7 @@ namespace EscapeFromBlockovMcp
                     res["avg_brightness"] = Math.Round(brightnessSum / Math.Max(1, samples), 3);
                     res["client_rect"] = RectToDict(client);
                     res["capture_method"] = captureMethod;
+                    res["background"] = background;
                     return res;
                 }
             }
