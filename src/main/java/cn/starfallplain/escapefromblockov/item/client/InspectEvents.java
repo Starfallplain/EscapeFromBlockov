@@ -2,6 +2,7 @@ package cn.starfallplain.escapefromblockov.item.client;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.item.api.ItemInspectApi;
+import cn.starfallplain.escapefromblockov.ui.PixelUi;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -34,8 +35,18 @@ public final class InspectEvents {
     public static void wrap(RenderTooltipEvent.GatherComponents event) {
         var stack = event.getItemStack();
         if (stack.isEmpty() || !ItemInspectApi.hasProvider(stack.getItem())) return;
-        int width = Math.max(80, Math.min(240, event.getScreenWidth() - 24));
+        int width = Math.min(240, Math.max(1, event.getScreenWidth() - 24));
         if (event.getMaxWidth() < 0 || event.getMaxWidth() > width) event.setMaxWidth(width);
+    }
+
+    @SubscribeEvent
+    public static void colors(RenderTooltipEvent.Color event) {
+        var stack = event.getItemStack();
+        if (stack.isEmpty() || !ItemInspectApi.hasProvider(stack.getItem())) return;
+        event.setBackgroundStart(PixelUi.PANEL_DEEP);
+        event.setBackgroundEnd(PixelUi.PANEL_DEEP);
+        event.setBorderStart(PixelUi.ACCENT_DARK);
+        event.setBorderEnd(PixelUi.BORDER);
     }
 
     @EventBusSubscriber(modid = EscapeFromBlockov.MODID, value = Dist.CLIENT)

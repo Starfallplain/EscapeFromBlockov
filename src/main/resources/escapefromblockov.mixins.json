@@ -3,11 +3,14 @@
   "minVersion": "0.8",
   "package": "cn.starfallplain.escapefromblockov.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [],
+  "mixins": [
+    "MinecraftServerAccessor"
+  ],
   "client": [
     "LocalPlayerSprintMixin",
     "MedicalPoseMixin",
-    "MedicalHeldItemMixin"
+    "MedicalHeldItemMixin",
+    "SlotPositionMixin"
   ],
   "injectors": {
     "defaultRequire": 1

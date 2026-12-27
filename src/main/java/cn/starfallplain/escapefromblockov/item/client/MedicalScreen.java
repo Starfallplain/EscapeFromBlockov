@@ -9,6 +9,7 @@ import cn.starfallplain.escapefromblockov.item.api.ItemInspectApi;
 import cn.starfallplain.escapefromblockov.item.api.ItemUseApi;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalItem;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalRequest;
+import cn.starfallplain.escapefromblockov.ui.PixelUi;
 import java.util.EnumSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -255,6 +256,17 @@ public final class MedicalScreen extends Screen {
                 y += 10;
             }
         }
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+        int panelWidth = 236;
+        int panelHeight = choosing ? 214 : 128;
+        PixelUi.panel(graphics, width / 2 - panelWidth / 2, height / 2 - panelHeight / 2,
+                panelWidth, panelHeight);
+        graphics.fill(width / 2 - panelWidth / 2 + 8, height / 2 - panelHeight / 2 + 20,
+                width / 2 + panelWidth / 2 - 8, height / 2 - panelHeight / 2 + 21, PixelUi.BORDER);
     }
 
     @Override public boolean isPauseScreen() { return false; }

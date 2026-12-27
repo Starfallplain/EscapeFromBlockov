@@ -4,6 +4,8 @@ import cn.starfallplain.escapefromblockov.health.BodyPart;
 import cn.starfallplain.escapefromblockov.health.PlayerHealth;
 import cn.starfallplain.escapefromblockov.health.StatusType;
 import cn.starfallplain.escapefromblockov.health.api.HealthApi;
+import cn.starfallplain.escapefromblockov.stamina.StaminaApi;
+import cn.starfallplain.escapefromblockov.ui.PixelUi;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -41,41 +43,57 @@ public final class HealthHudLayer {
     private static final int ARM_H = TORSO_H + PART_GAP + STOMACH_H;
     private static final int LEG_H = 38;
 
-    private static final Figure MINIMAL = new Figure(24, 44, 20, 21, PADDING);
-    // 背包内至少留 32 像素给两位数的当前值/上限。背包外仍用原来的小轮廓。
-    private static final Figure DETAIL = new Figure(34, 52, 32, 32, PADDING + HEADER_HEIGHT);
     private static final int FIGURE_HEIGHT = HEAD_H + PART_GAP + TORSO_H + PART_GAP + STOMACH_H + PART_GAP + LEG_H;
+    private static final int MINIMAL_BODY_WIDTH = 2 * (20 + PART_GAP) + 44;
+    private static final int DETAIL_BODY_WIDTH = 2 * (26 + PART_GAP) + 44;
 
     // 背包外极简 HUD：只有人体轮廓，缩小后贴在快捷栏左侧底部，小窗口按可用空间自适应缩放
     private static final float MINIMAL_SCALE = 0.75F;
     private static final float MINIMAL_MIN_SCALE = 0.1F;
     /** 小窗口/高 guiScale 下，极简 HUD 高度最多占屏幕逻辑高度的比例。 */
     private static final float MINIMAL_MAX_HEIGHT_FRACTION = 0.25F;
-    private static final int MINIMAL_WIDTH = MINIMAL.width() + PADDING * 2;
-    private static final int MINIMAL_HEIGHT = FIGURE_HEIGHT + PADDING * 2;
     private static final int HOTBAR_WIDTH = 182;
     private static final int HOTBAR_GAP = 6;
     private static final int SCREEN_EDGE_MARGIN = 2;
 
     // 背包左侧详细面板：纵向布局，底部为损伤状态列表
-    private static final int DETAIL_PANEL_WIDTH = DETAIL.width() + PADDING * 2;
+    // 塔科夫式部位数值引出框：身体右侧的深色小卡，用细折线连到部位边缘。
+    private static final int CALLOUT_WIDTH = 56;
+    private static final int CALLOUT_HEIGHT = 19;
+    private static final int CALLOUT_GAP = 6;
+    private static final int CALLOUT_LINK = 0xFF6A7C85;
+    private static final int CALLOUT_FRAME = 0xFF2A363D;
+    private static final int CALLOUT_BG = 0xFF060B0F;
+    private static final int DETAIL_PANEL_WIDTH = DETAIL_BODY_WIDTH
+            + 2 * (CALLOUT_GAP + CALLOUT_WIDTH) + PADDING * 2;
+    /** 两侧引出框各自从上到下排布，重叠时向下顺延。 */
+    private static final BodyPart[] LEFT_CALLOUT_ORDER = {BodyPart.LEFT_ARM, BodyPart.LEFT_LEG};
+    private static final BodyPart[] RIGHT_CALLOUT_ORDER = {
+            BodyPart.HEAD, BodyPart.THORAX, BodyPart.RIGHT_ARM, BodyPart.STOMACH, BodyPart.RIGHT_LEG};
+    // 背包内人体轮廓略微收窄，两侧留给塔科夫式的部位数值引出框。背包外仍用原来的小轮廓。
+    private static final Figure MINIMAL = new Figure(24, 44, 20, 21, PADDING,
+            PADDING + MINIMAL_BODY_WIDTH / 2);
+    private static final Figure DETAIL = new Figure(26, 44, 26, 26, PADDING + HEADER_HEIGHT + 11,
+            DETAIL_PANEL_WIDTH / 2);
+    private static final int MINIMAL_WIDTH = MINIMAL.width() + PADDING * 2;
+    private static final int MINIMAL_HEIGHT = FIGURE_HEIGHT + PADDING * 2;
     private static final int DETAIL_PANEL_GAP = 6;
-    private static final int DETAIL_BASE_HEIGHT = PADDING + HEADER_HEIGHT + FIGURE_HEIGHT + PADDING;
+    private static final int DETAIL_BASE_HEIGHT = PADDING + HEADER_HEIGHT + 11 + FIGURE_HEIGHT + PADDING;
     private static final int HINT_HEIGHT = 14;
     private static final int COLOR_TARGET = 0xFF71F4E6;
 
-    private static final int COLOR_PANEL_BG = 0x99000000;
-    private static final int COLOR_DIVIDER = 0x55FFFFFF;
-    private static final int COLOR_TEXT = 0xFFFFFFFF;
-    private static final int COLOR_TEXT_DIM = 0xFF9E9E9E;
-    private static final int COLOR_HP_TEXT = 0xFFF2F2F2;
-    private static final int COLOR_PART_OUTLINE = 0xCC0A0A0A;
+    private static final int COLOR_PANEL_BG = PixelUi.PANEL;
+    private static final int COLOR_DIVIDER = PixelUi.BORDER;
+    private static final int COLOR_TEXT = PixelUi.TEXT;
+    private static final int COLOR_TEXT_DIM = PixelUi.TEXT_DIM;
+    private static final int COLOR_HP_TEXT = PixelUi.TEXT;
+    private static final int COLOR_PART_OUTLINE = PixelUi.BORDER_DARK;
 
-    private static final int COLOR_HP_HIGH = 0xFF2E7D32;
-    private static final int COLOR_HP_MEDIUM = 0xFF9E9D24;
-    private static final int COLOR_HP_LOW = 0xFFEF6C00;
-    private static final int COLOR_HP_CRITICAL = 0xFFC62828;
-    private static final int COLOR_HP_DEAD = 0xFF424242;
+    private static final int COLOR_HP_HIGH = 0xFF6D9A52;
+    private static final int COLOR_HP_MEDIUM = 0xFFB0A34F;
+    private static final int COLOR_HP_LOW = 0xFFD27B45;
+    private static final int COLOR_HP_CRITICAL = PixelUi.DANGER;
+    private static final int COLOR_HP_DEAD = 0xFF41494D;
 
     private static final int COLOR_WOUND = 0xFFFF5252;
     private static final int COLOR_MINOR_BLEED = 0xFFFF8A65;
@@ -120,7 +138,7 @@ public final class HealthHudLayer {
         graphics.pose().pushPose();
         graphics.pose().translate((float) x, (float) y, 0.0F);
         graphics.pose().scale(scale, scale, 1.0F);
-        graphics.fill(0, 0, MINIMAL_WIDTH, MINIMAL_HEIGHT, COLOR_PANEL_BG);
+        PixelUi.panel(graphics, 0, 0, MINIMAL_WIDTH, MINIMAL_HEIGHT);
         drawFigure(graphics, minecraft.font, health, MINIMAL);
         graphics.pose().popPose();
     }
@@ -157,6 +175,7 @@ public final class HealthHudLayer {
     }
 
     public static void renderInventoryPanel(GuiGraphics graphics, AbstractContainerScreen<?> screen) {
+        if (screen instanceof InventoryHealthPanel) return;
         Panel panel = panel(screen);
         if (panel == null) return;
         Minecraft mc = Minecraft.getInstance();
@@ -165,13 +184,17 @@ public final class HealthHudLayer {
         List<StatusLine> statusLines = buildStatusLines(health, panel.maxLines());
 
         panel.push(graphics, screen);
-        graphics.fill(0, 0, DETAIL_PANEL_WIDTH, panel.height(statusLines.size()), COLOR_PANEL_BG);
+        PixelUi.panel(graphics, 0, 0, DETAIL_PANEL_WIDTH, panel.height(statusLines.size()));
         Component title = Component.translatable("health.escapefromblockov.hud.title");
         graphics.drawString(font, title, PADDING, PADDING, COLOR_TEXT, true);
         String totalText = String.format(Locale.ROOT, "%.0f / %.0f", health.getTotalHp(), health.getTotalMaxHp());
         graphics.drawString(font, totalText, DETAIL_PANEL_WIDTH - PADDING - font.width(totalText), PADDING, COLOR_HP_TEXT, true);
         int dividerY = PADDING + 11;
         graphics.fill(PADDING, dividerY, DETAIL_PANEL_WIDTH - PADDING, dividerY + 1, COLOR_DIVIDER);
+        PixelUi.bar(graphics, PADDING, dividerY + 3, DETAIL_PANEL_WIDTH - PADDING * 2, 3,
+                health.getHealthRatio(), PixelUi.ACCENT, PixelUi.BORDER_DARK);
+        PixelUi.bar(graphics, PADDING, dividerY + 7, DETAIL_PANEL_WIDTH - PADDING * 2, 3,
+                StaminaApi.getRatio(mc.player), PixelUi.WARNING, PixelUi.BORDER_DARK);
 
         drawFigure(graphics, font, health, DETAIL);
         int statusY = DETAIL.y() + FIGURE_HEIGHT + STATUS_GAP;
@@ -189,6 +212,9 @@ public final class HealthHudLayer {
 
     /** 拿着药品时，提示条、轮廓间隙和状态行也要拦下原版的界外丢弃。 */
     public static boolean inInventoryPanel(AbstractContainerScreen<?> screen, double mouseX, double mouseY) {
+        if (screen instanceof InventoryHealthPanel panel) {
+            return panel.isInHealthPanel(mouseX, mouseY);
+        }
         Panel panel = panel(screen);
         if (panel == null) return false;
         double x = (mouseX - panel.x()) / panel.scale();
@@ -200,6 +226,9 @@ public final class HealthHudLayer {
     }
 
     public static BodyPart partAt(AbstractContainerScreen<?> screen, double mouseX, double mouseY) {
+        if (screen instanceof InventoryHealthPanel panel) {
+            return panel.healthPartAt(mouseX, mouseY);
+        }
         Panel panel = panel(screen);
         if (panel == null) return null;
         int x = (int) Math.floor((mouseX - panel.x()) / panel.scale());
@@ -213,11 +242,15 @@ public final class HealthHudLayer {
 
     public static void renderTargets(GuiGraphics graphics, AbstractContainerScreen<?> screen,
                                      Set<BodyPart> targets, BodyPart hovered, Component hint) {
+        if (screen instanceof InventoryHealthPanel panel) {
+            panel.renderHealthTargets(graphics, targets, hovered, hint);
+            return;
+        }
         Panel panel = panel(screen);
         if (panel == null) return;
         panel.push(graphics, screen);
         boolean invalid = targets.isEmpty() || hovered != null && !targets.contains(hovered);
-        graphics.fill(0, -HINT_HEIGHT, DETAIL_PANEL_WIDTH, 0, 0xCF0C1417);
+        PixelUi.section(graphics, 0, -HINT_HEIGHT, DETAIL_PANEL_WIDTH, HINT_HEIGHT);
         graphics.drawCenteredString(Minecraft.getInstance().font, hint, DETAIL_PANEL_WIDTH / 2,
                 -HINT_HEIGHT + 3, invalid ? COLOR_FRACTURE : COLOR_TARGET);
         for (BodyPart part : BodyPart.all()) {
@@ -234,29 +267,199 @@ public final class HealthHudLayer {
     }
 
     private static void drawFigure(GuiGraphics graphics, Font font, PlayerHealth health, Figure figure) {
+        boolean detail = figure != MINIMAL;
         for (BodyPart part : BodyPart.all()) {
             var rect = figure.rect(part);
             boolean damaged = health.isBlackedOut(part);
             float hp = health.getHp(part);
             float maxHp = health.getMaxHp(part);
-            graphics.fill(rect.left() - 1, rect.top() - 1, rect.right() + 1, rect.bottom() + 1, COLOR_PART_OUTLINE);
+            PixelUi.slot(graphics, rect.left() - 1, rect.top() - 1, rect.width() + 2,
+                    rect.height() + 2, !damaged, false);
             graphics.fill(rect.left(), rect.top(), rect.right(), rect.bottom(), healthColor(hp / maxHp, damaged));
-            if (figure == MINIMAL) continue;
+            if (!detail) continue;
 
+            // 数值移到右侧引出框后，色块里保留名称与状态图标；有图标时名称贴住底边避让。
+            List<StatusIcon> icons = statusIcons(health, part);
             Component label = Component.translatable(part.getShortTranslationKey());
-            String hpText = (int) Math.ceil(hp) + "/" + (int) Math.ceil(maxHp);
-            int startY = rect.top() + Math.max(2, (rect.height() - 19) / 2);
-            int centerX = rect.left() + rect.width() / 2;
-            graphics.drawCenteredString(font, label, centerX, startY, damaged ? COLOR_TEXT_DIM : COLOR_TEXT);
-            graphics.drawCenteredString(font, hpText, centerX, startY + 10, COLOR_HP_TEXT);
+            if (icons.isEmpty()) {
+                graphics.drawCenteredString(font, label, rect.left() + rect.width() / 2,
+                        rect.top() + Math.max(0, (rect.height() - 9) / 2), damaged ? COLOR_TEXT_DIM : COLOR_TEXT);
+            } else {
+                drawStatusIcons(graphics, icons, rect);
+                graphics.drawCenteredString(font, label, rect.left() + rect.width() / 2,
+                        rect.bottom() - 10, damaged ? COLOR_TEXT_DIM : COLOR_TEXT);
+            }
+        }
+        if (detail) {
+            drawCallouts(graphics, font, health, figure);
         }
     }
 
-    private record Figure(int head, int torso, int arm, int leg, int y) {
+    /** 身体两侧的部位数值引出框，重叠时向下顺延并用折线连回部位边缘。 */
+    private static void drawCallouts(GuiGraphics graphics, Font font, PlayerHealth health, Figure figure) {
+        drawCalloutColumn(graphics, font, health, figure, LEFT_CALLOUT_ORDER, true);
+        drawCalloutColumn(graphics, font, health, figure, RIGHT_CALLOUT_ORDER, false);
+    }
+
+    private static void drawCalloutColumn(GuiGraphics graphics, Font font, PlayerHealth health,
+                                          Figure figure, BodyPart[] parts, boolean left) {
+        int calloutLeft = left ? PADDING : DETAIL_PANEL_WIDTH - PADDING - CALLOUT_WIDTH;
+        int previousBottom = Integer.MIN_VALUE;
+        for (BodyPart part : parts) {
+            var rect = figure.rect(part);
+            boolean damaged = health.isBlackedOut(part);
+            float hp = health.getHp(part);
+            float maxHp = health.getMaxHp(part);
+            int partCenterY = rect.top() + rect.height() / 2;
+            int center = Math.max(partCenterY, previousBottom + CALLOUT_HEIGHT / 2 + 1);
+            previousBottom = center + CALLOUT_HEIGHT / 2;
+            int bodyEdge = left ? rect.left() : rect.right();
+            drawCalloutLink(graphics, bodyEdge, partCenterY, calloutLeft, center, left);
+            drawCalloutBox(graphics, font, part, calloutLeft, center - CALLOUT_HEIGHT / 2, hp, maxHp, damaged);
+        }
+    }
+
+    private static void drawCalloutLink(GuiGraphics graphics, int startX, int startY, int boxLeft,
+                                        int endCenterY, boolean left) {
+        int endX = left ? boxLeft + CALLOUT_WIDTH : boxLeft - 1;
+        if (startY == endCenterY) {
+            int from = Math.min(startX, endX);
+            int to = Math.max(startX, endX);
+            graphics.fill(from, startY, to, startY + 1, CALLOUT_LINK);
+            return;
+        }
+        int midX = (startX + endX) / 2;
+        int top = Math.min(startY, endCenterY);
+        int bottom = Math.max(startY, endCenterY) + 1;
+        int firstFrom = Math.min(startX, midX);
+        int firstTo = Math.max(startX, midX);
+        graphics.fill(firstFrom, startY, firstTo, startY + 1, CALLOUT_LINK);
+        graphics.fill(midX, top, midX + 1, bottom, CALLOUT_LINK);
+        int lastFrom = Math.min(midX, endX);
+        int lastTo = Math.max(midX, endX);
+        graphics.fill(lastFrom, endCenterY, lastTo, endCenterY + 1, CALLOUT_LINK);
+    }
+
+    private static void drawCalloutBox(GuiGraphics graphics, Font font, BodyPart part,
+                                       int x, int y, float hp, float maxHp, boolean damaged) {
+        graphics.fill(x, y, x + CALLOUT_WIDTH, y + CALLOUT_HEIGHT, CALLOUT_BG);
+        graphics.renderOutline(x, y, CALLOUT_WIDTH, CALLOUT_HEIGHT, CALLOUT_FRAME);
+        Component label = Component.translatable(part.getShortTranslationKey());
+        graphics.drawString(font, label, x + 3, y + 2, damaged ? COLOR_TEXT_DIM : COLOR_TEXT, true);
+        String hpText = (int) Math.ceil(hp) + "/" + (int) Math.ceil(maxHp);
+        PixelUi.drawTiny(graphics, hpText, x + 3, y + 11, damaged ? COLOR_TEXT_DIM : COLOR_HP_TEXT);
+        int barX = x + 3 + PixelUi.tinyWidth(hpText) + 3;
+        PixelUi.bar(graphics, barX, y + 13, x + CALLOUT_WIDTH - 3 - barX, 3,
+                damaged ? 0.0F : hp / maxHp, healthColor(hp / maxHp, damaged), PixelUi.BORDER_DARK);
+    }
+
+    private static List<StatusIcon> statusIcons(PlayerHealth health, BodyPart part) {
+        List<StatusIcon> icons = new ArrayList<>();
+        if (health.isBlackedOut(part)) icons.add(StatusIcon.DAMAGED);
+        if (health.hasStatus(part, StatusType.WOUND)) icons.add(StatusIcon.WOUND);
+        if (health.hasStatus(part, StatusType.MINOR_BLEEDING)) icons.add(StatusIcon.MINOR_BLEED);
+        if (health.hasStatus(part, StatusType.MAJOR_BLEEDING)) icons.add(StatusIcon.MAJOR_BLEED);
+        if (health.hasStatus(part, StatusType.FRACTURE)) icons.add(StatusIcon.FRACTURE);
+        if (health.getMaxHpPenalty(part) > 0.0F) icons.add(StatusIcon.MAX_HP_LOSS);
+        return icons;
+    }
+
+    /** 图标横排在部位色块顶部，放不下时换行，仍放不下则截断（底部文字列表兜底）。 */
+    private static void drawStatusIcons(GuiGraphics graphics, List<StatusIcon> icons, ScreenRectangle rect) {
+        int perRow = Math.max(1, (rect.width() - 1) / 8);
+        int maxRows = Math.max(1, (rect.height() - 12) / 8);
+        int index = 0;
+        for (int row = 0; row < maxRows && index < icons.size(); row++) {
+            int count = Math.min(perRow, icons.size() - index);
+            int rowWidth = count * 8 - 1;
+            int x = rect.left() + (rect.width() - rowWidth) / 2;
+            int y = rect.top() + 1 + row * 8;
+            for (int i = 0; i < count; i++) {
+                icons.get(index++).draw(graphics, x + i * 8, y);
+            }
+        }
+    }
+
+    /** 7x7 像素状态图标：先铺深色底，再用实心像素画出可辨认的符号。 */
+    private enum StatusIcon {
+        DAMAGED(0xFF9AA5AA),
+        WOUND(0xFFFF5252),
+        MINOR_BLEED(0xFFFF8A65),
+        MAJOR_BLEED(0xFFFF1744),
+        FRACTURE(0xFFFFD54F),
+        MAX_HP_LOSS(0xFFE0A34A);
+
+        private final int color;
+
+        StatusIcon(int color) {
+            this.color = color;
+        }
+
+        void draw(GuiGraphics graphics, int x, int y) {
+            graphics.fill(x, y, x + 7, y + 7, 0xB3060B0F);
+            switch (this) {
+                case DAMAGED -> {
+                    for (int i = 1; i <= 5; i++) {
+                        point(graphics, x + i, y + i);
+                        point(graphics, x + 6 - i, y + i);
+                    }
+                }
+                case WOUND -> {
+                    point(graphics, x + 3, y);
+                    point(graphics, x + 3, y + 1);
+                    point(graphics, x + 2, y + 2);
+                    point(graphics, x + 3, y + 3);
+                    point(graphics, x + 4, y + 4);
+                    point(graphics, x + 3, y + 5);
+                    point(graphics, x + 3, y + 6);
+                }
+                case MINOR_BLEED -> {
+                    for (int dx = 2; dx <= 4; dx++) point(graphics, x + dx, y + 1);
+                    for (int dx = 1; dx <= 5; dx++) point(graphics, x + dx, y + 2);
+                    for (int dx = 1; dx <= 5; dx++) point(graphics, x + dx, y + 3);
+                    for (int dx = 2; dx <= 4; dx++) point(graphics, x + dx, y + 4);
+                    point(graphics, x + 3, y + 5);
+                }
+                case MAJOR_BLEED -> {
+                    point(graphics, x + 3, y);
+                    for (int dx = 2; dx <= 4; dx++) point(graphics, x + dx, y + 1);
+                    for (int dx = 1; dx <= 5; dx++) point(graphics, x + dx, y + 2);
+                    for (int dx = 0; dx <= 6; dx++) point(graphics, x + dx, y + 3);
+                    for (int dx = 1; dx <= 5; dx++) point(graphics, x + dx, y + 4);
+                    for (int dx = 2; dx <= 4; dx++) point(graphics, x + dx, y + 5);
+                    point(graphics, x + 3, y + 6);
+                }
+                case FRACTURE -> {
+                    point(graphics, x + 1, y);
+                    for (int dx = 1; dx <= 3; dx++) point(graphics, x + dx, y + 1);
+                    point(graphics, x + 1, y + 2);
+                    point(graphics, x + 5, y + 3);
+                    for (int dx = 3; dx <= 5; dx++) point(graphics, x + dx, y + 4);
+                    point(graphics, x + 5, y + 5);
+                }
+                case MAX_HP_LOSS -> {
+                    for (int dx = 1; dx <= 5; dx++) {
+                        point(graphics, x + dx, y + 1);
+                        point(graphics, x + dx, y + 2);
+                    }
+                    point(graphics, x + 3, y + 3);
+                    point(graphics, x + 3, y + 4);
+                    for (int dx = 2; dx <= 4; dx++) point(graphics, x + dx, y + 5);
+                    point(graphics, x + 3, y + 6);
+                }
+            }
+        }
+
+        private void point(GuiGraphics graphics, int x, int y) {
+            graphics.fill(x, y, x + 1, y + 1, 0xFF000000 | color);
+        }
+    }
+
+    private record Figure(int head, int torso, int arm, int leg, int y, int centerX) {
         int width() { return 2 * (arm + PART_GAP) + torso; }
 
         ScreenRectangle rect(BodyPart part) {
-            int center = PADDING + width() / 2;
+            int center = centerX;
             int chestY = y + HEAD_H + PART_GAP;
             int stomachY = chestY + TORSO_H + PART_GAP;
             int legsY = stomachY + STOMACH_H + PART_GAP;

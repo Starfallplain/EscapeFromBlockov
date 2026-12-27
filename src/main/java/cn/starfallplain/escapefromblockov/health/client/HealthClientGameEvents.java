@@ -2,6 +2,8 @@ package cn.starfallplain.escapefromblockov.health.client;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
+import cn.starfallplain.escapefromblockov.stamina.StaminaApi;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -25,14 +27,18 @@ public final class HealthClientGameEvents {
         while (HealthKeybinds.TOGGLE_HUD.consumeClick()) {
             HealthClientState.toggleHud();
         }
+        while (HealthKeybinds.CAPTURE_UI.consumeClick()) {
+            DebugCapture.captureUi(Minecraft.getInstance());
+        }
     }
 
-    /** 未止痛时执行伤情禁跑规则：客户端每 tick 强制关闭冲刺状态，配合 Mixin 阻止重新起跑。 */
+    /** 伤情禁跑或体力耗尽时关闭冲刺状态，配合 Mixin 阻止重新起跑。 */
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof LocalPlayer player
                 && player.isSprinting()
-                && player.getData(HealthAttachments.PLAYER_HEALTH.get()).blocksSprint()) {
+                && (player.getData(HealthAttachments.PLAYER_HEALTH.get()).blocksSprint()
+                        || StaminaApi.isDepleted(player))) {
             player.setSprinting(false);
         }
     }

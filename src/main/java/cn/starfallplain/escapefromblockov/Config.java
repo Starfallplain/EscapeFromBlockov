@@ -78,19 +78,57 @@ public class Config {
     public static final ModConfigSpec.DoubleValue FRACTURE_ARM_BREAK_PENALTY = BUILDER
             .comment("Block breaking speed reduction per fractured arm (0.20 = -20%).")
             .defineInRange("health.fractureArmBreakPenalty", 0.20D, 0.0D, 1.0D);
-    // ---------------------------------------------------------------- 搜刮系统
+    // ---------------------------------------------------------------- 体力系统
+
+    public static final ModConfigSpec.DoubleValue STAMINA_MAX = BUILDER
+            .comment("Maximum player stamina.")
+            .defineInRange("stamina.max", 100.0D, 1.0D, 10000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_DRAIN_PER_SECOND = BUILDER
+            .comment("Stamina drained per second while sprinting.")
+            .defineInRange("stamina.drainPerSecond", 10.0D, 0.0D, 1000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_RECOVERY_PER_SECOND = BUILDER
+            .comment("Stamina restored per second while not sprinting and not standing still.")
+            .defineInRange("stamina.recoveryPerSecond", 6.0D, 0.0D, 1000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_STANDING_RECOVERY_PER_SECOND = BUILDER
+            .comment("Stamina restored per second while standing still and not sprinting.")
+            .defineInRange("stamina.standingRecoveryPerSecond", 10.0D, 0.0D, 1000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_RESTART_THRESHOLD = BUILDER
+            .comment("Minimum stamina required to begin a new sprint after sprinting has stopped.")
+            .defineInRange("stamina.restartThreshold", 8.0D, 0.0D, 10000.0D);
+
+    public static final ModConfigSpec.DoubleValue STAMINA_SYNC_STEP = BUILDER
+            .comment("Minimum stamina change before an intermediate client sync is sent.")
+            .defineInRange("stamina.syncStep", 1.0D, 0.01D, 1000.0D);
+
+    public static final ModConfigSpec.IntValue STAMINA_SYNC_INTERVAL_TICKS = BUILDER
+            .comment("Minimum ticks between intermediate stamina syncs. 20 ticks = 1 second.")
+            .defineInRange("stamina.syncIntervalTicks", 4, 1, 100);
+
+    // ---------------------------------------------------------------- 战利品箱
+
+    public static final ModConfigSpec.IntValue LOOT_CRATE_MIN_ITEMS = BUILDER
+            .comment("Minimum number of items a loot crate generates on its first search.")
+            .defineInRange("loot.crateMinItems", 1, 0, 27);
+
+    public static final ModConfigSpec.IntValue LOOT_CRATE_MAX_ITEMS = BUILDER
+            .comment("Maximum number of items a loot crate generates on its first search.")
+            .defineInRange("loot.crateMaxItems", 5, 1, 27);
 
     public static final ModConfigSpec.IntValue LOOT_COMMON_WEIGHT = BUILDER
-            .comment("Common loot tier weight.")
-            .defineInRange("loot.commonWeight", 70, 0, 10000);
+            .comment("Relative weight of the common loot tier.")
+            .defineInRange("loot.commonWeight", 60, 0, 10000);
+
+    public static final ModConfigSpec.IntValue LOOT_UNCOMMON_WEIGHT = BUILDER
+            .comment("Relative weight of the uncommon loot tier.")
+            .defineInRange("loot.uncommonWeight", 30, 0, 10000);
 
     public static final ModConfigSpec.IntValue LOOT_RARE_WEIGHT = BUILDER
-            .comment("Rare loot tier weight.")
-            .defineInRange("loot.rareWeight", 25, 0, 10000);
-
-    public static final ModConfigSpec.IntValue LOOT_SUPERRARE_WEIGHT = BUILDER
-            .comment("Superrare loot tier weight.")
-            .defineInRange("loot.superrareWeight", 5, 0, 10000);
+            .comment("Relative weight of the rare loot tier.")
+            .defineInRange("loot.rareWeight", 10, 0, 10000);
 
     static final ModConfigSpec SPEC = BUILDER.build();
 }

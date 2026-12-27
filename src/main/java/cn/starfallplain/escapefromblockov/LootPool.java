@@ -37,15 +37,15 @@ public class LootPool {
 
     private static TagKey<Item> rollTier(RandomSource random) {
         int common = Config.LOOT_COMMON_WEIGHT.get();
+        int uncommon = Config.LOOT_UNCOMMON_WEIGHT.get();
         int rare = Config.LOOT_RARE_WEIGHT.get();
-        int superrare = Config.LOOT_SUPERRARE_WEIGHT.get();
 
-        int total = common + rare + superrare;
+        int total = common + uncommon + rare;
         if (total <= 0) return ModTags.HARDWARE_COMMON;
 
         int roll = random.nextInt(total);
         if (roll < common) return ModTags.HARDWARE_COMMON;
-        if (roll < common + rare) return ModTags.HARDWARE_RARE;
+        if (roll < common + uncommon) return ModTags.HARDWARE_RARE;
         return ModTags.HARDWARE_SUPERRARE;
     }
 

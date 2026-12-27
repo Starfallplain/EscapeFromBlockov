@@ -1,0 +1,17 @@
+{
+  "mcp": {
+    "servers": {
+      "minecraft-dev-client": {
+        "type": "local",
+        "command": [
+          "node",
+          "E:\\Dev\\MC\\Mods\\EscapeFromBlockov\\tools\\minecraft-dev-mcp\\server.mjs"
+        ],
+        "cwd": "E:\\Dev\\MC\\Mods\\EscapeFromBlockov",
+        "environment": {
+          "MINECRAFT_DEV_WORKSPACE": "E:\\Dev\\MC\\Mods\\EscapeFromBlockov"
+        }
+      }
+    }
+  }
+}

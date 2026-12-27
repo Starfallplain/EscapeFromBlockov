@@ -11,5 +11,10 @@ public final class HealthKeybinds {
             InputConstants.KEY_H,
             CATEGORY);
 
+    public static final KeyMapping CAPTURE_UI = new KeyMapping(
+            "key.escapefromblockov.capture_ui",
+            InputConstants.KEY_F8,
+            CATEGORY);
+
     private HealthKeybinds() {}
 }
