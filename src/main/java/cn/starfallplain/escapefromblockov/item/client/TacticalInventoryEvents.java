@@ -1,30 +1,30 @@
 package cn.starfallplain.escapefromblockov.item.client;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
+import cn.starfallplain.escapefromblockov.item.inventory.OpenTacticalInventoryPayload;
+import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ContainerScreenEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * NeoForge 1.21.1 client game-bus integration for the tactical inventory overlay.
+ * Client integration for the authoritative tactical inventory menu.
  *
- * <p>{@link ContainerScreenEvent.Render.Foreground} is fired on the client game bus after the
- * container foreground but before item tooltips and the cursor stack. Keeping it as an overlay
- * preserves vanilla {@link InventoryScreen} input semantics and the existing medical drag path.</p>
+ * <p>The vanilla inventory-screen shortcut is intercepted before a client-only
+ * {@code InventoryMenu} can open. A server request opens the real
+ * {@code TacticalInventoryMenu}; NeoForge then constructs this screen through the menu-screen
+ * registration below.</p>
  */
 @EventBusSubscriber(modid = EscapeFromBlockov.MODID, value = Dist.CLIENT)
 public final class TacticalInventoryEvents {
     private TacticalInventoryEvents() {}
 
-    /**
-     * Replaces only the survival inventory screen. Using a subclass preserves every
-     * {@code instanceof InventoryScreen} hook, especially medical drag-and-drop targeting.
-     */
     @SubscribeEvent
     public static void onScreenOpening(ScreenEvent.Opening event) {
         if (event.getNewScreen() == null
@@ -32,24 +32,27 @@ public final class TacticalInventoryEvents {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.gameMode == null
                 || minecraft.gameMode.hasInfiniteItems()) return;
-        event.setNewScreen(new TacticalInventoryScreen(minecraft.player));
+
+        event.setCanceled(true);
+        PacketDistributor.sendToServer(OpenTacticalInventoryPayload.INSTANCE);
     }
 
-    /**
-     * Background event runs after vanilla's background hook but before slot items. Drawing
-     * here lets the full-screen page own the backdrop and still keep real slot items on top.
-     */
-    @SubscribeEvent(priority = EventPriority.LOW)
-    public static void onContainerBackground(ContainerScreenEvent.Render.Background event) {
-        if (!(event.getContainerScreen() instanceof TacticalInventoryScreen screen)) return;
-        screen.renderTacticalBackground(event.getGuiGraphics(),
-                event.getMouseX(), event.getMouseY());
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOW)
+    @SubscribeEvent
     public static void onContainerForeground(ContainerScreenEvent.Render.Foreground event) {
         if (!(event.getContainerScreen() instanceof TacticalInventoryScreen screen)) return;
         screen.renderTacticalForeground(event.getGuiGraphics(),
                 event.getMouseX(), event.getMouseY());
+    }
+
+    /** Mod-bus bridge kept as a nested subscriber so all client wiring stays in this file. */
+    @EventBusSubscriber(modid = EscapeFromBlockov.MODID, value = Dist.CLIENT)
+    public static final class ModBusEvents {
+        private ModBusEvents() {}
+
+        @SubscribeEvent
+        public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
+            event.register(TacticalInventoryMenus.TACTICAL_INVENTORY.get(),
+                    TacticalInventoryScreen::new);
+        }
     }
 }

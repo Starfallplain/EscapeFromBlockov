@@ -1,16 +1,18 @@
 package cn.starfallplain.escapefromblockov;
 
+import cn.starfallplain.escapefromblockov.sound.InteractionSound;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
 
 public class LootSearchHandler {
 
@@ -23,7 +25,13 @@ public class LootSearchHandler {
         if (SEARCHING.containsKey(uuid)) return;
 
         SEARCHING.put(uuid, new SearchState(pos.immutable(), 60));
+        InteractionSound.play(player, SoundEvents.EXPERIENCE_ORB_PICKUP);
         player.displayClientMessage(Component.literal("搜索中..."), true);
+    }
+
+    @SubscribeEvent
+    public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        SEARCHING.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
@@ -44,8 +52,10 @@ public class LootSearchHandler {
                 ItemStack loot = crate.extractOne();
                 if (!loot.isEmpty()) {
                     player.addItem(loot);
+                    InteractionSound.play(player, SoundEvents.ITEM_PICKUP);
                     player.displayClientMessage(Component.literal("搜索完成"), false);
                 } else {
+                    InteractionSound.play(player, SoundEvents.ITEM_PICKUP, 0.5F);
                     player.displayClientMessage(Component.literal("箱子是空的"), false);
                 }
             } else {
