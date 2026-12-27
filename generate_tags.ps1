@@ -8,14 +8,13 @@ $TagsDir = "$Root\data\$MOD_ID\tags\item"
 
 New-Item -ItemType Directory -Force -Path $TagsDir | Out-Null
 
-$lines = Get-Content -Path $CsvPath -Encoding UTF8
 $byType = @{}
-$idToLevel = @{}
+$allIds = @()
 
+$lines = Get-Content -Path $CsvPath -Encoding UTF8
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
-    # Í³Ò»£º¶ººÅÓÅÏÈ£¬Tab ¼æÈİ
     $parts = $line -split ","
     if ($parts.Count -lt 2) { $parts = $line -split "`t" }
 
@@ -25,16 +24,16 @@ foreach ($line in $lines) {
     $id = $clean[0]
     if ($id -eq "ID" -or $id -eq "id") { continue }
 
-    $type  = if ($clean.Count -ge 3) { $clean[2] } else { "misc" }
-    $level = if ($clean.Count -ge 5) { $clean[4].ToLower() } else { "common" }
-
-    $idToLevel[$id] = $level
+    $type = if ($clean.Count -ge 3) { $clean[2] } else { "misc" }
+    $allIds += $id
 
     if (-not $byType.ContainsKey($type)) { $byType[$type] = @() }
     $byType[$type] += "${MOD_ID}:$id"
 }
 
-# 1. °´ Type ×Ô¶¯Éú³É´óÀà tag
+# pc_cpu å·²åœ¨ CSVï¼Œæ— éœ€æ‰‹åŠ¨è¡¥ï¼›è‹¥ä»¥åä» CSV åˆ æ‰ï¼Œå†è¿™é‡Œè¡¥
+
+# 1. æŒ‰ Type è‡ªåŠ¨ç”Ÿæˆå¤§ç±» tag
 foreach ($type in $byType.Keys) {
     $values = @($byType[$type] | Sort-Object -Unique)
     $json = @{ values = $values } | ConvertTo-Json -Depth 3
@@ -43,7 +42,7 @@ foreach ($type in $byType.Keys) {
     Write-Host "Tag written: $type.json ($($values.Count))"
 }
 
-# 2. Õı½»²ú³ö/·ÖÀà tag
+# 2. æ­£äº¤äº§å‡º/åˆ†ç±» tag
 $extraTags = @{
     "hardware" = @(
         "pc_cpu","ram_stick","graphics_card","power_cord","bundle_of_wires",
@@ -68,8 +67,20 @@ foreach ($tagName in $extraTags.Keys) {
     [System.IO.File]::WriteAllText($tagFile, $json, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Tag written: $tagName.json ($($values.Count))"
 }
+# æŒ‰åˆ†ç±» + Level ç”Ÿæˆç»„åˆ tag
+$idToLevel = @{}
+foreach ($line in $lines) {
+    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+    $parts = $line -split ","
+    if ($parts.Count -lt 2) { $parts = $line -split "`t" }
+    $clean = $parts | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
+    if ($clean.Count -lt 2) { continue }
+    $id = $clean[0]
+    if ($id -eq "ID" -or $id -eq "id") { continue }
+    $level = if ($clean.Count -ge 5) { $clean[4].ToLower() } else { "common" }
+    $idToLevel[$id] = $level
+}
 
-# 3. °´·ÖÀà + Level Éú³É×éºÏ tag
 foreach ($category in $extraTags.Keys) {
     $groups = @{}
     foreach ($id in $extraTags[$category]) {
@@ -87,5 +98,4 @@ foreach ($category in $extraTags.Keys) {
         Write-Host "Tag written: $tagName.json ($($values.Count))"
     }
 }
-
 Write-Host "Done."

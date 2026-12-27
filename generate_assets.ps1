@@ -12,19 +12,14 @@ New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 New-Item -ItemType Directory -Force -Path $LangDir | Out-Null
 
 $lines = Get-Content -Path $CsvPath -Encoding UTF8
-$zh = @{}
+$zh = [ordered]@{}
 
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
-<<<<<<< Updated upstream
-    $parts = $line -split "`t"
-    if ($parts.Count -lt 2) { $parts = $line -split "," }
-=======
-    # ¶ººÅÓÅÏÈ£¬Tab ¼æÈÝ
+    # é€—å·ä¼˜å…ˆï¼ŒTab å…¼å®¹
     $parts = $line -split ","
     if ($parts.Count -lt 2) { $parts = $line -split "`t" }
->>>>>>> Stashed changes
 
     $cleanParts = $parts | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
     if ($cleanParts.Count -lt 2) { continue }
@@ -47,32 +42,23 @@ foreach ($line in $lines) {
     $zh["item.$MOD_ID.$id"] = $name
 }
 
-<<<<<<< Updated upstream
-# Only update CSV items. Preserve API, HUD and medical translations in both locales.
-foreach ($locale in "zh_cn", "en_us") {
-    $path = Join-Path (Get-Location) "$LangDir\$locale.json"
-    $entries = [ordered]@{}
-=======
-# ¶ÁÈ¡¾É·­Òë£¬Ö»¸üÐÂ CSV ÎïÆ·£»²»É¾³ýÐ­×÷ÕßÒÑÓÐ¼ü£»Êä³ö°´ key ÅÅÐò
+# è¯»å–æ—§ç¿»è¯‘ï¼Œåªæ›´æ–° CSV ç‰©å“ï¼›ä¸åˆ é™¤åä½œè€…å·²æœ‰é”®ï¼›è¾“å‡ºæŒ‰ key æŽ’åº
 foreach ($locale in "zh_cn", "en_us") {
     $path = "$LangDir\$locale.json"
     $entries = @{}
 
->>>>>>> Stashed changes
     if (Test-Path -LiteralPath $path) {
         $existing = Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json -ErrorAction Stop
         foreach ($property in $existing.PSObject.Properties) {
             $entries[$property.Name] = $property.Value
         }
     }
+
     foreach ($key in $zh.Keys) {
         if ($locale -eq "zh_cn" -or !$entries.ContainsKey($key)) {
             $entries[$key] = $zh[$key]
         }
     }
-<<<<<<< Updated upstream
-    [System.IO.File]::WriteAllText($path, ($entries | ConvertTo-Json -Depth 2), [System.Text.UTF8Encoding]::new($false))
-=======
 
     $sorted = [ordered]@{}
     foreach ($key in ($entries.Keys | Sort-Object)) {
@@ -84,7 +70,6 @@ foreach ($locale in "zh_cn", "en_us") {
         ($sorted | ConvertTo-Json -Depth 2),
         [System.Text.UTF8Encoding]::new($false)
     )
->>>>>>> Stashed changes
 }
 
 Write-Host "Done. Total: $($zh.Count) items"
