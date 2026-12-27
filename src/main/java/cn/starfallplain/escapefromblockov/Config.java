@@ -131,7 +131,7 @@ public class Config {
             .defineInRange("loot.rareWeight", 10, 0, 10000);
     // ---------------------------------------------------------------- 视角灵敏度
     public static final ModConfigSpec.DoubleValue FREE_LOOK_SENSITIVITY = BUILDER
-            .comment("Free-look camera sensitivity multiplier.")
+            .comment("Free-look camera sensitivity multiplier relative to vanilla mouse speed (1.0 = vanilla).")
             .defineInRange("camera.freeLookSensitivity", 0.5D, 0.05D, 3.0D);
 
     static final ModConfigSpec SPEC = BUILDER.build();

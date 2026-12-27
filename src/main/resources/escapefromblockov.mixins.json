@@ -11,7 +11,8 @@
     "MedicalPoseMixin",
     "MedicalHeldItemMixin",
     "SlotPositionMixin",
-    "CameraMixin"
+    "CameraMixin",
+    "MouseHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
