@@ -184,8 +184,14 @@ function getMarkerList(familyKey, variantId) {
 // - known model names use their own Java family;
 // - unknown names can borrow a family picked in the panel (data.motionFamily);
 // - otherwise they fall back to the generic hold from motion-core.
+// Variants are always validated against the resolved family so preview,
+// keyframes and export never see a variant id outside the table.
 function resolveMotionSelection(familyKey, variantId, data) {
-	if (familyKey) return { familyKey, variantId, borrowed: false, generic: false };
+	if (familyKey) {
+		const fam = FAMILIES[familyKey];
+		const variant = fam.variants.find(v => v.id === variantId) || fam.variants[0];
+		return { familyKey, variantId: variant.id, borrowed: false, generic: false };
+	}
 	const pick = typeof data.motionFamily === 'string' ? data.motionFamily : '';
 	if (pick && FAMILIES[pick]) {
 		const fam = FAMILIES[pick];
@@ -305,9 +311,7 @@ function getData() {
 	let d = Project[STORE_KEY];
 	if (!d || typeof d !== 'object' || Array.isArray(d)) { d = {}; Project[STORE_KEY] = d; }
 	if (d.version !== 1) d.version = 1;
-	if (typeof d.variant !== 'string') d.variant = '';
-	if (typeof d.motionFamily !== 'string') d.motionFamily = '';
-	else if (d.motionFamily && !FAMILIES[d.motionFamily]) d.motionFamily = '';
+	normalizeLinkData(d);
 	if (d.mode !== 'custom') d.mode = 'auto';
 	if (typeof d._clean !== 'boolean') d._clean = false;
 	if (!d._clean) {
@@ -363,22 +367,29 @@ function resolveRoot(data) {
 	return detectRootFromPath();
 }
 
-function safeFileName(name) {
-	const n = String(name || 'model').trim().toLowerCase().replace(/[^a-z0-9_\-]+/g, '_');
-	return n || 'model';
-}
-
 function projectPaths(data) {
 	const root = resolveRoot(data);
-	const name = safeFileName(modelName());
+	const name = safeFileName(effectiveModelId(data && data.modelId, modelName()));
+	// The bbmodel source is the project file itself when saved; only fall back
+	// to the derived name for unsaved projects.
+	let source = '';
+	try {
+		const save = String((typeof Project !== 'undefined' && Project && Project.save_path) || '').replace(/\\/g, '/').trim();
+		if (save) source = save;
+	} catch (err) {}
+	if (!source) source = root ? root + '/models/medical/' + name + '.bbmodel' : '';
+	const geoDerived = root ? root + '/' + ASSET_REL + '/geo/medical/' + name + '.geo.json' : '';
+	const animDerived = root ? root + '/' + ASSET_REL + '/animations/medical/' + name + '.animation.json' : '';
+	const geo = normalizeFilePath(data && data.geoPath) ? resolveExportPath(data.geoPath, root) : geoDerived;
+	const anim = normalizeFilePath(data && data.animPath) ? resolveExportPath(data.animPath, root) : animDerived;
+	const relOf = (p) => root && p && p.startsWith(root + '/') ? p.slice(root.length + 1) : p;
 	return {
 		root, name,
-		source: root ? root + '/models/medical/' + name + '.bbmodel' : '',
-		geo: root ? root + '/' + ASSET_REL + '/geo/medical/' + name + '.geo.json' : '',
-		anim: root ? root + '/' + ASSET_REL + '/animations/medical/' + name + '.animation.json' : '',
-		sourceRel: 'models/medical/' + name + '.bbmodel',
-		geoRel: 'geo/medical/' + name + '.geo.json',
-		animRel: 'animations/medical/' + name + '.animation.json',
+		source,
+		geo, anim, geoDerived, animDerived,
+		sourceRel: relOf(source) || ('models/medical/' + name + '.bbmodel'),
+		geoRel: relOf(geo),
+		animRel: relOf(anim),
 	};
 }
 
@@ -387,19 +398,12 @@ function getContext() {
 	if (!Project.format || Project.format.id !== 'geckolib_model') return null;
 	const data = getData();
 	if (!data) return null;
-	const name = modelName();
+	const name = effectiveModelId(data.modelId, modelName());
 	const familyKey = FAMILIES[name] ? name : null;
-	const family = familyKey ? FAMILIES[familyKey] : null;
-	let variantId = typeof data.variant === 'string' ? data.variant : '';
-	let variant = null;
-	if (family) {
-		variant = family.variants.find(v => v.id === variantId) || family.variants[0];
-		variantId = variant.id;
-	} else {
-		variantId = '';
-	}
-	const motion = resolveMotionSelection(familyKey, variantId, data);
-	return { data, name, familyKey, family, variantId, variant, motion, anim: getActiveAnim() };
+	const motion = resolveMotionSelection(familyKey, typeof data.variant === 'string' ? data.variant : '', data);
+	const family = motion.familyKey ? FAMILIES[motion.familyKey] : null;
+	const variant = family ? (family.variants.find(v => v.id === motion.variantId) || null) : null;
+	return { data, name, familyKey, family, variantId: motion.variantId, variant, motion, anim: getActiveAnim() };
 }
 
 // Single motion resolver for preview, camera presets and key baking so the
@@ -411,6 +415,38 @@ function createMotion(ctx, t) {
 		: new MedicalMotion(null, '', t, !!ctx.data.slim, !!ctx.data.sleeve); // generic fallback in motion-core
 	motion.motionSource = sel;
 	return motion;
+}
+
+// Single link-model input for issue hints, export checks and the panel
+// summary, derived from the same context that drives preview and keyframes.
+function getLinkInput(ctx) {
+	const d = ctx && ctx.data ? ctx.data : {};
+	const motion = ctx && ctx.motion ? ctx.motion : { familyKey: '', variantId: '', borrowed: false };
+	const paths = projectPaths(d);
+	return {
+		hasFormat: true,
+		modelIdRaw: d.modelId,
+		projectName: modelName(),
+		familyKey: motion.familyKey || '',
+		motionFamily: typeof d.motionFamily === 'string' ? d.motionFamily : '',
+		variantRaw: typeof d.variant === 'string' ? d.variant : '',
+		variantResolved: motion.variantId || '',
+		borrowed: !!motion.borrowed,
+		javaActionIdRaw: d.javaActionId,
+		geoPathRaw: d.geoPath,
+		animPathRaw: d.animPath,
+		root: resolveRoot(d),
+		geoDerived: paths.geoDerived,
+		animDerived: paths.animDerived,
+	};
+}
+
+function getLinkIssues(ctx) {
+	return collectLinkIssues(getLinkInput(ctx), FAMILIES);
+}
+
+function getExportChecks(ctx) {
+	return buildExportChecks(getLinkInput(ctx), FAMILIES);
 }
 
 // ---------------------------------------------------------------------------
@@ -476,7 +512,7 @@ function computeChecks(ctx, data, family) {
 	if (!family) {
 		const sel = ctx.motion;
 		const source = sel && sel.familyKey ? `借用的「${FAMILIES[sel.familyKey].label}」动作` : '通用回退动作';
-		push('warn', `模型名「${ctx.name}」未注册 Java 手部动作：手部预览使用${source}（可在「动作模型」中切换），导出不受影响`);
+		push('warn', `模型「${ctx.name}」未注册 Java 手部动作：手部预览使用${source}（可在「项目关联 → 医疗动作族」切换），导出不受影响`);
 	} else {
 		const required = REQUIRED_BONES[ctx.name] || [];
 		const groups = new Set((Group.all || []).map(g => g.name));
@@ -555,12 +591,18 @@ function getSnapshot() {
 	const keys = Array.isArray(d.keys) ? d.keys : [];
 	const selKey = ui.selectedKeyT == null ? null : keys.find(k => Math.abs(k.t - ui.selectedKeyT) < 1e-4) || null;
 	if (!selKey && ui.selectedKeyT != null) ui.selectedKeyT = null;
-	const checks = computeChecks(ctx, d, family);
+	// Own-family registration only; a borrowed family must not pass bone checks.
+	const checks = computeChecks(ctx, d, ctx.familyKey ? FAMILIES[ctx.familyKey] : null);
 	const errors = checks.filter(c => c.level === 'err').length;
 	const warns = checks.filter(c => c.level === 'warn').length;
 	const use = findUseAnimation();
 	const restMissing = findMissingRestKeys(use).length > 0;
 	const paths = projectPaths(d);
+	const linkInput = getLinkInput(ctx);
+	const linkIssues = collectLinkIssues(linkInput, FAMILIES);
+	const exportChecks = buildExportChecks(linkInput, FAMILIES);
+	const linkSummary = buildLinkSummary(linkInput, FAMILIES);
+	const linkErr = linkIssues.some(i => i.level === 'err');
 	const ticks = variant && variant.ticksRange ? variant.ticksRange : null;
 	let realTimeText = '', speedText = '';
 	if (ticks) {
@@ -576,13 +618,31 @@ function getSnapshot() {
 		gecko: true,
 		projectKey,
 		name: ctx.name,
+		projectName: modelName(),
 		motionKnown: !!ctx.familyKey,
 		motionFamily: sel.familyKey || '',
+		motionBorrowed: !!sel.borrowed,
 		motionGeneric: !!sel.generic,
 		motionOptions: Object.keys(FAMILIES).map(k => ({ id: k, label: FAMILIES[k].label })),
 		familyLabel: family ? family.label : '',
+		familyKey: sel.familyKey || '',
 		variants: motionFamily ? motionFamily.variants.map(v => ({ id: v.id, label: v.label })) : [],
 		variant: variant ? variant.id : '',
+		modelIdRaw: d.modelId,
+		modelId: linkSummary.modelId,
+		javaActionIdRaw: d.javaActionId,
+		javaActionId: linkSummary.javaActionId,
+		javaActionIdDerived: linkSummary.javaActionIdSource === 'derived',
+		geoPathRaw: d.geoPath,
+		animPathRaw: d.animPath,
+		linkBadge: {
+			level: linkErr ? 'err' : (ctx.familyKey ? 'ok' : 'warn'),
+			text: linkErr ? '关联待修复' : (ctx.familyKey ? '已注册' : '未注册 · 回退'),
+		},
+		linkIssues,
+		linkSummary,
+		exportChecks,
+		modelOptions: buildModelOptions(d.modelId),
 		view: d.view,
 		inAnimate: !!(typeof Modes !== 'undefined' && Modes.selected && Modes.selected.id === 'animate'),
 		mode: d.mode,
@@ -607,9 +667,25 @@ function getSnapshot() {
 		canFixRestKeys: restMissing,
 		root: paths.root,
 		rootAuto: !d.root && !!detectRootFromPath(),
-		paths: { sourceRel: paths.sourceRel, geoRel: paths.geoRel, animRel: paths.animRel, geo: paths.geo, anim: paths.anim, source: paths.source },
+		paths: { sourceRel: paths.sourceRel, geoRel: paths.geoRel, animRel: paths.animRel, geo: paths.geo, anim: paths.anim, source: paths.source, geoDerived: paths.geoDerived, animDerived: paths.animDerived },
 		exportStatus: ui.exportStatus,
 	};
+}
+
+// Quick-pick options for the model id select: current project name, every
+// registered family, plus whatever the artist typed.
+function buildModelOptions(rawModelId) {
+	const options = [];
+	const seen = new Set();
+	const push = (id, label) => {
+		if (id && !seen.has(id)) { seen.add(id); options.push({ id, label }); }
+	};
+	const projectName = modelName();
+	push(projectName, projectName + '（当前工程名）');
+	for (const k of Object.keys(FAMILIES)) push(k, k + '（注册动作族 · 按 ' + k + ' 命名导出）');
+	const custom = String(rawModelId || '').trim();
+	if (custom) push(custom.toLowerCase(), custom + '（当前填写）');
+	return options;
 }
 
 // ---------------------------------------------------------------------------
@@ -1216,6 +1292,66 @@ function setManualRoot(path) {
 	markDirty();
 }
 
+function setManualModelId(v) {
+	const ctx = getContext();
+	if (!ctx) return;
+	ctx.data.modelId = String(v || '').trim();
+	markDirty();
+	updateOverlay();
+}
+
+function setManualJavaActionId(v) {
+	const ctx = getContext();
+	if (!ctx) return;
+	ctx.data.javaActionId = String(v || '').trim();
+	markDirty();
+}
+
+function setManualExportPath(field, v) {
+	const ctx = getContext();
+	if (!ctx) return;
+	if (field !== 'geoPath' && field !== 'animPath') return;
+	ctx.data[field] = String(v || '').trim();
+	markDirty();
+}
+
+// One-click link for new/unknown models: write the current project name into
+// the link, keep an already borrowed family or fall back to the generic hold.
+function createModelLink() {
+	const ctx = getContext();
+	if (!ctx) return;
+	const name = modelName();
+	if (!name) { notify('当前工程没有可用的模型名，请先保存或命名工程'); return; }
+	ctx.data.modelId = name;
+	const borrow = ctx.data.motionFamily;
+	if (borrow && FAMILIES[borrow]) {
+		const fam = FAMILIES[borrow];
+		if (!fam.variants.some(v => v.id === ctx.data.variant)) ctx.data.variant = fam.variants[0].id;
+		notify(`已创建关联：${name} → 预览借用「${fam.label}」`);
+	} else {
+		ctx.data.motionFamily = '';
+		ctx.data.variant = '';
+		notify(`已创建关联：${name} → 通用回退动作`);
+	}
+	markDirty();
+	updateOverlay();
+}
+
+// Turn the current procedural motion into editable custom keys in one step.
+function promoteToCustomKeys(interval) {
+	const ctx = getContext();
+	if (!ctx) return;
+	if (ctx.data.keys.length) {
+		ctx.data.mode = 'custom';
+		markDirty();
+		updateOverlay();
+		notify('已切到自定义关键帧模式');
+		return;
+	}
+	bakeHandKeys(interval);
+	notify('已转为自定义关键帧（烘焙当前程序动作）');
+}
+
 function selectHandKey(t, seek = true) {
 	const ctx = getContext();
 	if (!ctx) return;
@@ -1435,6 +1571,8 @@ function exportToProject() {
 		return false;
 	}
 	const paths = projectPaths(ctx.data);
+	const exportChecks = getExportChecks(ctx);
+	const warnTexts = exportChecks.filter(c => c.level === 'warn').map(c => c.text);
 	if (!paths.root) {
 		ui.exportStatus = { ok: false, text: '未找到项目根目录，请先设置项目根目录' };
 		notify('EFB: 未找到项目根目录');
@@ -1503,7 +1641,7 @@ function exportToProject() {
 		return false;
 	}
 	const t = new Date().toLocaleTimeString();
-	ui.exportStatus = { ok: true, text: `已同步 ${paths.name}（geo / animation / bbmodel）· ${t}` };
+	ui.exportStatus = { ok: true, text: `已同步 ${paths.name}（geo / animation / bbmodel）· ${t}` + (warnTexts.length ? '｜注意：' + warnTexts.join('；') : '') };
 	try {
 		const current = String(Project.save_path || '').replace(/\\/g, '/').toLowerCase();
 		if (current && current === paths.source.toLowerCase()) Project.saved = true;
@@ -1644,6 +1782,13 @@ function createPanel() {
 					flag(name, value) { setHandFlag(name, value); this.refreshNow(); },
 					setVariant(v) { setVariant(v); this.refreshNow(); },
 					setMotionFamily(v) { setMotionFamily(v); this.refreshNow(); },
+					setModelId(v) { setManualModelId(v); this.refreshNow(); },
+					pickModelId(v) { setManualModelId(v); this.refreshNow(); },
+					setJavaActionId(v) { setManualJavaActionId(v); this.refreshNow(); },
+					setGeoPath(v) { setManualExportPath('geoPath', v); this.refreshNow(); },
+					setAnimPath(v) { setManualExportPath('animPath', v); this.refreshNow(); },
+					createLink() { createModelLink(); this.refreshNow(); },
+					promoteCustom() { promoteToCustomKeys(Number(this.bakeInterval) || 0.1); this.refreshNow(); },
 					setView(v) { applyViewMode(v); this.refreshNow(); },
 					enterAnimate() { enterAnimateModeForPreview(); this.refreshNow(); },
 					realignView() { realignViewCamera(); this.refreshNow(); },
@@ -1764,23 +1909,58 @@ function createPanel() {
 	</div>
 	<template v-else>
 		<section class="efb-card">
+			<div class="efb-card-title">项目关联 <span class="efb-badge" :class="snap.linkBadge.level">{{ snap.linkBadge.text }}</span></div>
+			<label class="efb-field"><span>模型 ID / 文件名（Java MedicalCatalog.model，同时决定 geo/动画导出文件名）</span>
+				<input type="text" :value="snap.modelIdRaw" :placeholder="snap.projectName ? '留空跟随工程名：' + snap.projectName : '例如 injector'" @change="setModelId($event.target.value)">
+			</label>
+			<label class="efb-field"><span>快捷选择模型 ID</span>
+				<select :value="snap.modelIdRaw" @change="pickModelId($event.target.value)">
+					<option value="">跟随当前工程名{{ snap.projectName ? '（' + snap.projectName + '）' : '' }}</option>
+					<option v-for="m in snap.modelOptions" :key="m.id" :value="m.id">{{ m.label }}</option>
+				</select>
+			</label>
+			<label class="efb-field"><span>医疗动作族{{ snap.motionKnown ? '（按模型 ID 自动注册，不可改）' : '（预览来源，默认通用回退）' }}</span>
+				<select v-if="!snap.motionKnown" :value="snap.motionFamily" @change="setMotionFamily($event.target.value)">
+					<option value="">通用回退动作（默认）</option>
+					<option v-for="f in snap.motionOptions" :key="f.id" :value="f.id">{{ f.label }}</option>
+				</select>
+				<select v-else disabled :value="snap.familyKey">
+					<option :value="snap.familyKey">{{ snap.familyKey }}（{{ snap.familyLabel }}）</option>
+				</select>
+			</label>
+			<label v-if="snap.variants.length" class="efb-field"><span>动作变体（Java 中的 id 分支）</span>
+				<select :value="snap.variant" @change="setVariant($event.target.value)">
+					<option v-for="v in snap.variants" :key="v.id" :value="v.id">{{ v.label }}</option>
+				</select>
+			</label>
+			<label class="efb-field"><span>Java 侧动作 ID（MedicalCatalog.id，驱动变体分支；留空时按变体自动推导）</span>
+				<input type="text" :value="snap.javaActionIdRaw" :placeholder="snap.javaActionId ? '当前生效：' + snap.javaActionId + (snap.javaActionIdDerived ? '（按变体自动）' : '') : '例如 vaseline、morphine'" @change="setJavaActionId($event.target.value)">
+			</label>
+			<label class="efb-field"><span>导出模型路径（留空 = 默认 geo/medical/&lt;模型ID&gt;.geo.json，可填相对根目录或绝对路径）</span>
+				<input type="text" :value="snap.geoPathRaw" :placeholder="snap.paths.geoRel" @change="setGeoPath($event.target.value)">
+			</label>
+			<label class="efb-field"><span>导出动画路径（留空 = 默认 animations/medical/&lt;模型ID&gt;.animation.json）</span>
+				<input type="text" :value="snap.animPathRaw" :placeholder="snap.paths.animRel" @change="setAnimPath($event.target.value)">
+			</label>
+			<label class="efb-field"><span>项目根目录 <em v-if="snap.rootAuto">（自动识别）</em></span>
+				<input type="text" :value="snap.root" placeholder="E:/Dev/.../EscapeFromBlockov" @change="setRoot($event.target.value)">
+			</label>
+			<ul v-if="snap.linkIssues.length" class="efb-checks">
+				<li v-for="(it, i) in snap.linkIssues" :key="i" :class="'efb-check-' + it.level"><span class="efb-check-ico">{{ it.level === 'err' ? '×' : it.level === 'warn' ? '!' : 'i' }}</span><span>{{ it.text }}</span></li>
+			</ul>
+			<div v-if="!snap.motionKnown" class="efb-row efb-wrap">
+				<button class="efb-btn efb-btn-primary" @click="createLink">一键创建关联（写入工程名）</button>
+				<button class="efb-btn" title="把当前程序动作烘焙成可编辑关键帧" @click="promoteCustom">转为自定义关键帧</button>
+			</div>
+			<div class="efb-note">关联保存在本工程的 efb_hand_action 数据里，随 .bbmodel 保存并在重新打开时自动恢复；医疗动作族/变体沿用原有 motionFamily/variant 字段，改名或填错值不会丢失，会在上面给出提示。</div>
+		</section>
+		<section class="efb-card">
 			<div class="efb-head">
 				<label class="efb-switch"><input type="checkbox" :checked="snap.showHands" @change="flag('showHands', $event.target.checked)"><span>显示手部预览</span></label>
 				<span class="efb-tag">{{ snap.familyLabel || '未注册动作 · 回退预览' }}</span>
 			</div>
-			<div v-if="!snap.motionKnown" class="efb-note efb-warn">模型名「{{ snap.name }}」未注册 Java 手部动作：预览使用{{ snap.motionGeneric ? '通用回退动作' : '下方所选动作模型' }}，导出不受影响。</div>
+			<div v-if="!snap.motionKnown" class="efb-note efb-warn">模型「{{ snap.name }}」未注册 Java 手部动作：预览使用{{ snap.motionGeneric ? '通用回退动作' : '「项目关联」里借用的动作族' }}，导出不受影响。</div>
 			<template>
-				<label v-if="!snap.motionKnown" class="efb-field"><span>动作模型（预览来源，默认通用回退）</span>
-					<select :value="snap.motionFamily" @change="setMotionFamily($event.target.value)">
-						<option value="">通用回退动作（默认）</option>
-						<option v-for="f in snap.motionOptions" :key="f.id" :value="f.id">{{ f.label }}</option>
-					</select>
-				</label>
-				<label v-if="snap.variants.length" class="efb-field"><span>动作变体（Java 中的 id 分支）</span>
-					<select :value="snap.variant" @change="setVariant($event.target.value)">
-						<option v-for="v in snap.variants" :key="v.id" :value="v.id">{{ v.label }}</option>
-					</select>
-				</label>
 				<div class="efb-field"><span>预览视角</span>
 					<div class="efb-seg">
 						<button :class="['efb-seg-btn', snap.view === 'camera' ? 'active' : '']" @click="setView('camera')">第一人称（相机）</button>
@@ -1896,18 +2076,20 @@ function createPanel() {
 
 		<section class="efb-card">
 			<div class="efb-card-title">同步到项目</div>
-			<label class="efb-field"><span>项目根目录 <em v-if="snap.rootAuto">（自动识别）</em></span>
-				<input type="text" :value="snap.root" placeholder="E:/Dev/.../EscapeFromBlockov" @change="setRoot($event.target.value)">
-			</label>
-			<div v-if="snap.root" class="efb-paths">
+			<div class="efb-paths">
+				<div title="Java 侧动作 ID（MedicalCatalog.id）"><span>id</span><code>{{ snap.linkSummary.javaActionId || '（未填写，导出不受影响）' }}</code></div>
+				<div title="动作族 / 变体"><span>动作</span><code>{{ snap.linkSummary.familyLabel ? snap.linkSummary.familyLabel + (snap.linkSummary.variantLabel ? ' · ' + snap.linkSummary.variantLabel : '') : '通用回退动作' }}</code></div>
 				<div title="几何模型"><span>geo</span><code>{{ snap.paths.geoRel }}</code></div>
 				<div title="动画"><span>anim</span><code>{{ snap.paths.animRel }}</code></div>
 				<div title="Blockbench 源工程"><span>source</span><code>{{ snap.paths.sourceRel }}</code></div>
 			</div>
-			<div v-else class="efb-note efb-warn">未检测到项目根目录：请把 .bbmodel 保存在 models/medical/ 下，或在上面填写项目根目录。</div>
+			<ul class="efb-checks">
+				<li v-for="(c, i) in snap.exportChecks" :key="i" :class="'efb-check-' + c.level"><span class="efb-check-ico">{{ c.level === 'ok' ? '✓' : c.level === 'warn' ? '!' : '×' }}</span><span>{{ c.text }}</span></li>
+			</ul>
+			<div v-if="!snap.root" class="efb-note efb-warn">未检测到项目根目录：请在「项目关联」里填写仓库根目录，或把 .bbmodel 保存在 models/medical/ 下。</div>
 			<button class="efb-btn efb-btn-primary efb-btn-wide" :disabled="!snap.root" @click="syncProject">导出 geo + animation + bbmodel 到项目</button>
 			<div v-if="snap.exportStatus" class="efb-note" :class="snap.exportStatus.ok ? 'efb-ok-note' : 'efb-warn'">{{ snap.exportStatus.text }}</div>
-			<div class="efb-note">按当前 Blockbench 项目重新编译，覆盖写入项目资源目录；不会修改贴图与 Java 源码。</div>
+			<div class="efb-note">按当前 Blockbench 项目重新编译，覆盖写入项目资源目录；不会修改贴图与 Java 源码。导出模型/动画路径可在「项目关联」里覆盖（留空用默认推导）。</div>
 		</section>
 	</template>
 </div>

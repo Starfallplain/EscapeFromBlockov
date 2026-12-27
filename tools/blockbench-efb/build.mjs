@@ -13,11 +13,14 @@ const header = `/*
  */
 `;
 
-const stripCore = read('motion-core.mjs')
+const stripModule = (name) => read(name)
 	.replace(/^export\s+/gm, '');
 
+const stripCore = stripModule('motion-core.mjs');
+const stripLink = stripModule('link-core.mjs');
+
 const plugin = read('plugin.mjs');
-const output = `${header}(function () {\n'use strict';\n\n${stripCore}\n${plugin}\n})();\n`;
+const output = `${header}(function () {\n'use strict';\n\n${stripCore}\n${stripLink}\n${plugin}\n})();\n`;
 const target = path.join(here, 'efb_geckolib_workflow.js');
 fs.writeFileSync(target, output, 'utf8');
 console.log(`Built ${path.relative(process.cwd(), target)} (${output.length} bytes)`);
