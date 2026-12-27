@@ -78,7 +78,6 @@ public class Config {
     public static final ModConfigSpec.DoubleValue FRACTURE_ARM_BREAK_PENALTY = BUILDER
             .comment("Block breaking speed reduction per fractured arm (0.20 = -20%).")
             .defineInRange("health.fractureArmBreakPenalty", 0.20D, 0.0D, 1.0D);
-
     // ---------------------------------------------------------------- 体力系统
 
     public static final ModConfigSpec.DoubleValue STAMINA_MAX = BUILDER

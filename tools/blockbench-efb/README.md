@@ -20,6 +20,7 @@
 ### 1. 手部动作预览
 
 - **与项目 Java 动作同步**：`src/motion-core.mjs` 逐公式移植了 `MedicalMotion`、`DoseMotion`、`FixationMotion`、`DressingMotion` 中第一人称双手的关键帧数学（`forearm / operating / supporting / item` 矩阵、`grip / support / blend / wind / forceps` 等）。播放/拖动 Blockbench 时间轴时，手部动作跟随当前动画 `t = 时间 / 动画时长`（`use` 为 2.0s）。
+- **未注册模型名 / 新模型文件**：不再因为模型名不在 Java 手部动作表里而禁用手部预览或导出。未注册名默认回退到通用双手持握动作（起手 / 持握展示 / 收手，`motion-core.mjs` 的 `genericMotion`）；面板新增 **动作模型** 下拉，可让预览借用任一已注册动作族（如针剂的拔帽/推注节奏），变体列表随所选动作族切换，也可直接「烘焙程序动作」把回退动作转成可编辑关键帧。预览、相机预设、取键/烘焙共用同一个动作解析入口，未知动作/模型名只提示不崩溃。
 - **两种视角**（面板中切换，按项目保存）：
   - **第一人称（相机）**：整件物品按 Java 的 `motion.item` 在相机空间移动/缩放/旋转，双手在相机空间配合，并包含 `MedicalHands.render` 的收手下沉与 `-12°` 偏转；相机自动对齐到游戏第一人称位置（FOV 70）。播放时就是游戏内的第一人称构图。
   - **物品局部**：把物品固定在原点，双手按相对物品的位置绘制；相机自动取“手部对侧”视角，便于对准握点和骨骼关键帧。
@@ -59,7 +60,7 @@
 检查当前项目并在面板列出结果（✓ 通过 / ! 警告 / × 错误）：
 
 - 模型格式为 `geckolib_model`
-- 模型名被识别（`injector / blister / salve / strap / splint / wrap / pouch / surgery`）
+- 模型名是否注册 Java 手部动作（未注册时警告并说明回退来源：通用动作或借用的动作族，不阻止预览/导出）
 - Java 相关骨骼是否存在（`REQUIRED_BONES`，位于 `src/plugin.mjs` 顶部，可按当前模型调整）
 - 存在名为 `use` 的动画（`MedicalItem` 固定触发 `use`）
 - `use` 时长为 2.0s、循环模式为 `once`
@@ -118,6 +119,7 @@
 ```bash
 node tools/blockbench-efb/build.mjs        # 生成 efb_geckolib_workflow.js
 node --check tools/blockbench-efb/efb_geckolib_workflow.js
+node tools/blockbench-efb/tests/motion-core.test.mjs   # motion-core 回归测试（无需 Blockbench）
 ```
 
 - `src/motion-core.mjs`：无 Blockbench/Three 依赖的纯 JS 数学（`Mat4`、`Vec3`、`ease`、`MedicalMotion` 及三组 Motion）。本次交付时用同一组 Java 源文件和 JOML 跑了 1,344 组对照（8 个模型族 × 全部变体 × slim/sleeve × 24 个时间点），`item / operating / supporting` 矩阵与 Java 最大差值 < 7e-7。若以后修改 Java 的 `MedicalMotion / DoseMotion / FixationMotion / DressingMotion`，需要同步更新此文件（并同步 `PHASES`、`MARKERS`、`FAMILIES` 里的变体和时间）。
@@ -125,6 +127,7 @@ node --check tools/blockbench-efb/efb_geckolib_workflow.js
 
 ### 已知边界
 
+- 通用回退动作只是占位姿态：未注册模型要得到贴近实机的手部预览，可在「动作模型」里借用心近的 Java 动作族并烘焙自定义关键帧，或在 `motion-core.mjs` 中为该模型移植动作。
 - 3D 预览只绘制 **物品模型（动画同步）+ 两条方块手臂**；`MedicalBand` 的程序化布带条带、`ThirdPersonMedicalMotion` 的第三人称全身动作，以及 `MedicalMotion.props`（`press/lid/supply/tool/bandage` 等被 Java 脱离父骨骼单独摆放的部件）没有在插件里重绘。被脱离部件在 GeckoLib 资源里由物品自己的 `use` 动画驱动骨骼，因此物品预览仍按动画显示它们；第三人称动作目前只能以 Java 代码为准。
 - 第一人称预览不模拟 `MedicalHands.cameraAngles` / `cameraFov` 的镜头晃动和 FOV 变化，只模拟手臂/物品的相机空间变换、整幅画面的收手下沉（42% 衰减）与 `-12°` 偏转。
 - 手臂预览固定右手场景；左手模式在游戏里是整幅画面镜像，握点关系一致。

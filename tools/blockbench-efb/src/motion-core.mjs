@@ -251,7 +251,9 @@ export class MedicalMotion {
 			case 'injector': case 'blister': case 'salve': doseMotion(this); break;
 			case 'strap': case 'splint': fixationMotion(this); break;
 			case 'wrap': case 'surgery': case 'pouch': dressingMotion(this); break;
-			default: throw new Error('Missing medical motion: ' + model);
+			// Unknown / new model names fall back to the generic hold instead of
+			// throwing, so preview and export stay usable (this.fallback marks it).
+			default: genericMotion(this); this.fallback = true; break;
 		}
 		if (this.supporting == null) this.supporting = new Mat4(this.forearm).translate(WRIST, 0, 0);
 	}
@@ -512,4 +514,24 @@ function compress(f) {
 	f.item.set(f.forearm).translate(.125 * (1 - settle), f.height + .17 - .11 * settle - .017 * push, 0)
 		.rotateY(166 * DEG).rotateX((16 * (1 - settle)) * DEG).scale(.0108, .0108, .0108).translate(0, -7.5, 0);
 	f.grip(point(f.item, -5, 12, -1).add(.028, .015, -.008), 44 + 9 * settle, 22 - 12 * push, -10 * push);
+}
+
+// Generic two-handed hold for models without a hand-ported Java motion (new or
+// unknown model names). Keeps preview, camera presets and key baking usable
+// with the same pose source instead of failing; artists can borrow a closer
+// Java motion family in the plugin panel or bake this pose into custom keys.
+function genericMotion(f) {
+	const t = f.t;
+	const lift = ease(t, .1, .32) * (1 - ease(t, .78, .94));
+	const away = ease(t, .86, .99);
+	const sway = Math.sin(t * Math.PI * 2);
+	f.forearm.setTranslation(-.064 - .012 * sway - .05 * away, -.256 + .024 * lift - .075 * away, -.69)
+		.rotateY((33 + 5 * sway) * DEG).rotateZ(13 * DEG).rotateX((13 + 9 * lift) * DEG);
+	f.item.set(f.forearm).translate(-.02, f.height, 0).rotateY(166 * DEG)
+		.scale(.022, .022, .022).translate(0, -5, 0);
+	f.grip(point(f.item, -2.1, 7.2, -.6).add(.014 * away, -.06 * away, .01 * away),
+		45 + 6 * sway, 21 - 9 * lift, -7);
+	if (t < .84) {
+		f.support(point(f.item, 3.4, 6.4, -.4), 40 - 4 * lift, 25 - 10 * lift, -12);
+	}
 }

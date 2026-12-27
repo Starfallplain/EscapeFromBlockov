@@ -258,7 +258,9 @@ class MedicalMotion {
 			case 'injector': case 'blister': case 'salve': doseMotion(this); break;
 			case 'strap': case 'splint': fixationMotion(this); break;
 			case 'wrap': case 'surgery': case 'pouch': dressingMotion(this); break;
-			default: throw new Error('Missing medical motion: ' + model);
+			// Unknown / new model names fall back to the generic hold instead of
+			// throwing, so preview and export stay usable (this.fallback marks it).
+			default: genericMotion(this); this.fallback = true; break;
 		}
 		if (this.supporting == null) this.supporting = new Mat4(this.forearm).translate(WRIST, 0, 0);
 	}
@@ -521,6 +523,26 @@ function compress(f) {
 	f.grip(point(f.item, -5, 12, -1).add(.028, .015, -.008), 44 + 9 * settle, 22 - 12 * push, -10 * push);
 }
 
+// Generic two-handed hold for models without a hand-ported Java motion (new or
+// unknown model names). Keeps preview, camera presets and key baking usable
+// with the same pose source instead of failing; artists can borrow a closer
+// Java motion family in the plugin panel or bake this pose into custom keys.
+function genericMotion(f) {
+	const t = f.t;
+	const lift = ease(t, .1, .32) * (1 - ease(t, .78, .94));
+	const away = ease(t, .86, .99);
+	const sway = Math.sin(t * Math.PI * 2);
+	f.forearm.setTranslation(-.064 - .012 * sway - .05 * away, -.256 + .024 * lift - .075 * away, -.69)
+		.rotateY((33 + 5 * sway) * DEG).rotateZ(13 * DEG).rotateX((13 + 9 * lift) * DEG);
+	f.item.set(f.forearm).translate(-.02, f.height, 0).rotateY(166 * DEG)
+		.scale(.022, .022, .022).translate(0, -5, 0);
+	f.grip(point(f.item, -2.1, 7.2, -.6).add(.014 * away, -.06 * away, .01 * away),
+		45 + 6 * sway, 21 - 9 * lift, -7);
+	if (t < .84) {
+		f.support(point(f.item, 3.4, 6.4, -.4), 40 - 4 * lift, 25 - 10 * lift, -12);
+	}
+}
+
 /*
  * EFB GeckoLib Workflow - Blockbench plugin for EscapeFromBlockov
  *
@@ -669,6 +691,12 @@ const PHASES_CALOK_B = [
 ];
 
 const marker = (t, label) => ({ t, label });
+const GENERIC_PHASES = [
+	{ from: 0, to: .1, name: '起手' },
+	{ from: .1, to: .8, name: '持握展示' },
+	{ from: .8, to: 1, name: '收手' },
+];
+const GENERIC_MARKERS = [marker(.1, '持握'), marker(.8, '收手')];
 const MARKERS = {
 	blister: [marker(.097, '扶稳'), marker(.317, '按压泡罩'), marker(.432, '压出'), marker(.534, '送服'), marker(.778, '吞咽'), marker(.827, '放下')],
 	salve: [marker(.17, '拧盖'), marker(.36, '移盖'), marker(.445, '蘸取'), marker(.531, '涂抹'), marker(.685, '收手'), marker(.84, '合盖')],
@@ -695,6 +723,31 @@ function getMarkerList(familyKey, variantId) {
 	}
 	if (familyKey === 'wrap' && variantId === 'calok_b') return MARKERS.wrap_calok_b.slice();
 	return (MARKERS[familyKey] || []).slice().sort((a, b) => a.t - b.t);
+}
+
+// Which motion drives the procedural hand preview:
+// - known model names use their own Java family;
+// - unknown names can borrow a family picked in the panel (data.motionFamily);
+// - otherwise they fall back to the generic hold from motion-core.
+function resolveMotionSelection(familyKey, variantId, data) {
+	if (familyKey) return { familyKey, variantId, borrowed: false, generic: false };
+	const pick = typeof data.motionFamily === 'string' ? data.motionFamily : '';
+	if (pick && FAMILIES[pick]) {
+		const fam = FAMILIES[pick];
+		const variant = fam.variants.find(v => v.id === (typeof data.variant === 'string' ? data.variant : '')) || fam.variants[0];
+		return { familyKey: pick, variantId: variant.id, borrowed: true, generic: false };
+	}
+	return { familyKey: null, variantId: '', borrowed: false, generic: true };
+}
+
+function getPhaseListForMotion(sel) {
+	if (!sel || !sel.familyKey) return GENERIC_PHASES;
+	return getPhaseList(sel.familyKey, sel.variantId);
+}
+
+function getMarkerListForMotion(sel) {
+	if (!sel || !sel.familyKey) return GENERIC_MARKERS;
+	return getMarkerList(sel.familyKey, sel.variantId);
 }
 
 // ---------------------------------------------------------------------------
@@ -798,6 +851,8 @@ function getData() {
 	if (!d || typeof d !== 'object' || Array.isArray(d)) { d = {}; Project[STORE_KEY] = d; }
 	if (d.version !== 1) d.version = 1;
 	if (typeof d.variant !== 'string') d.variant = '';
+	if (typeof d.motionFamily !== 'string') d.motionFamily = '';
+	else if (d.motionFamily && !FAMILIES[d.motionFamily]) d.motionFamily = '';
 	if (d.mode !== 'custom') d.mode = 'auto';
 	if (typeof d._clean !== 'boolean') d._clean = false;
 	if (!d._clean) {
@@ -888,7 +943,19 @@ function getContext() {
 	} else {
 		variantId = '';
 	}
-	return { data, name, familyKey, family, variantId, variant, anim: getActiveAnim() };
+	const motion = resolveMotionSelection(familyKey, variantId, data);
+	return { data, name, familyKey, family, variantId, variant, motion, anim: getActiveAnim() };
+}
+
+// Single motion resolver for preview, camera presets and key baking so the
+// panel preview and every derived pose use exactly the same pose source.
+function createMotion(ctx, t) {
+	const sel = ctx.motion || resolveMotionSelection(ctx.familyKey, ctx.variantId, ctx.data);
+	const motion = sel.familyKey
+		? new MedicalMotion(sel.familyKey, sel.variantId, t, !!ctx.data.slim, !!ctx.data.sleeve)
+		: new MedicalMotion(null, '', t, !!ctx.data.slim, !!ctx.data.sleeve); // generic fallback in motion-core
+	motion.motionSource = sel;
+	return motion;
 }
 
 // ---------------------------------------------------------------------------
@@ -905,9 +972,8 @@ function getClock() {
 	const time = clampNum(rawTime, 0, len);
 	const t = time / len;
 	const out = { t, time, len, playing: !!Timeline.playing, phaseName: '', phaseRange: '', segments: [], markers: [] };
-	if (!ctx.familyKey) return out;
-	out.segments = getPhaseList(ctx.familyKey, ctx.variantId);
-	out.markers = getMarkerList(ctx.familyKey, ctx.variantId);
+	out.segments = getPhaseListForMotion(ctx.motion);
+	out.markers = getMarkerListForMotion(ctx.motion);
 	const eps = 1e-9;
 	let phase = out.segments[out.segments.length - 1];
 	for (const s of out.segments) {
@@ -953,7 +1019,9 @@ function computeChecks(ctx, data, family) {
 	if (!ctx) return out;
 	push('ok', '格式：GeckoLib Animated Model');
 	if (!family) {
-		push('warn', `模型名「${ctx.name}」没有对应的 Java 手部动作（预期 injector / blister / salve / strap / splint / wrap / pouch / surgery）`);
+		const sel = ctx.motion;
+		const source = sel && sel.familyKey ? `借用的「${FAMILIES[sel.familyKey].label}」动作` : '通用回退动作';
+		push('warn', `模型名「${ctx.name}」未注册 Java 手部动作：手部预览使用${source}（可在「动作模型」中切换），导出不受影响`);
 	} else {
 		const required = REQUIRED_BONES[ctx.name] || [];
 		const groups = new Set((Group.all || []).map(g => g.name));
@@ -1024,7 +1092,9 @@ function getSnapshot() {
 	if (!ctx) return emptySnapshot();
 	const d = ctx.data;
 	const family = ctx.family;
-	const variant = ctx.variant;
+	const sel = ctx.motion;
+	const motionFamily = sel && sel.familyKey ? FAMILIES[sel.familyKey] : null;
+	const variant = motionFamily ? (motionFamily.variants.find(v => v.id === sel.variantId) || motionFamily.variants[0]) : null;
 	const anim = ctx.anim;
 	const len = anim && Number(anim.length) > 0 ? Number(anim.length) : 2;
 	const keys = Array.isArray(d.keys) ? d.keys : [];
@@ -1051,9 +1121,13 @@ function getSnapshot() {
 		gecko: true,
 		projectKey,
 		name: ctx.name,
+		motionKnown: !!ctx.familyKey,
+		motionFamily: sel.familyKey || '',
+		motionGeneric: !!sel.generic,
+		motionOptions: Object.keys(FAMILIES).map(k => ({ id: k, label: FAMILIES[k].label })),
 		familyLabel: family ? family.label : '',
-		variants: family ? family.variants.map(v => ({ id: v.id, label: v.label })) : [],
-		variant: ctx.variantId,
+		variants: motionFamily ? motionFamily.variants.map(v => ({ id: v.id, label: v.label })) : [],
+		variant: variant ? variant.id : '',
 		view: d.view,
 		inAnimate: !!(typeof Modes !== 'undefined' && Modes.selected && Modes.selected.id === 'animate'),
 		mode: d.mode,
@@ -1468,7 +1542,7 @@ function realignFirstPersonCamera() {
 	if (!ctx) return;
 	const view = ctx.data.view === 'local' ? 'local' : 'camera';
 	try {
-		const motion = new MedicalMotion(ctx.familyKey, ctx.variantId, clampNum(getClock().t, 0, 1), !!ctx.data.slim, !!ctx.data.sleeve);
+		const motion = createMotion(ctx, clampNum(getClock().t, 0, 1));
 		snapOverlayCamera(view, motion);
 	} catch (err) { console.warn('[EFB] realign camera failed', err); }
 }
@@ -1478,7 +1552,7 @@ function updateOverlay() {
 	const ctx = getContext();
 	const data = ctx && ctx.data;
 	const inAnimate = typeof Modes !== 'undefined' && Modes.selected && Modes.selected.id === 'animate';
-	const enabled = !!(ctx && ctx.family && data && data.showHands && inAnimate);
+	const enabled = !!(ctx && data && data.showHands && inAnimate);
 	if (!enabled) {
 		deactivateOverlayView();
 		return;
@@ -1489,7 +1563,7 @@ function updateOverlay() {
 	const t = clampNum(clock.t, 0, 1);
 	const slim = !!data.slim, sleeve = !!data.sleeve;
 	const view = data.view === 'local' ? 'local' : 'camera';
-	const motion = new MedicalMotion(ctx.familyKey, ctx.variantId, t, slim, sleeve);
+	const motion = createMotion(ctx, t);
 	const invItem = motion.item.clone().invert();
 	const toLocal = (arm) => {
 		const d = invItem.clone().multiply(arm).decompose();
@@ -1516,7 +1590,7 @@ function updateOverlay() {
 				syncModelClone();
 			}
 		}
-		const down = cameraDown(ctx.familyKey, t);
+		const down = cameraDown(motion.motionSource.familyKey, t);
 		const drop = down * CAM_DROP_SCALE;
 		const r0 = new Mat4().setTranslation(.09 * drop, -.81 * drop, .05 * drop).rotateZ(-12 * down * DEG);
 		const rootM = new Mat4().scale(CAM_SCALE, CAM_SCALE, CAM_SCALE).multiply(r0);
@@ -1630,8 +1704,23 @@ function setHandFlag(name, value) {
 
 function setVariant(variantId) {
 	const ctx = getContext();
-	if (!ctx || !ctx.family) return;
-	ctx.data.variant = ctx.family.variants.some(v => v.id === variantId) ? variantId : '';
+	if (!ctx) return;
+	const fam = ctx.motion && ctx.motion.familyKey ? FAMILIES[ctx.motion.familyKey] : null;
+	if (!fam) return;
+	ctx.data.variant = fam.variants.some(v => v.id === variantId) ? variantId : fam.variants[0].id;
+	markDirty();
+	updateOverlay();
+}
+
+// Unknown model names only: pick which Java motion family the preview borrows,
+// or clear it to use the generic fallback hold. Known models always use their
+// own family.
+function setMotionFamily(key) {
+	const ctx = getContext();
+	if (!ctx || ctx.familyKey) return;
+	const k = key && FAMILIES[key] ? key : '';
+	ctx.data.motionFamily = k;
+	ctx.data.variant = k ? FAMILIES[k].variants[0].id : '';
 	markDirty();
 	updateOverlay();
 }
@@ -1689,7 +1778,7 @@ function getSelectedKey(ctx) {
 
 function makeProceduralKey(ctx, t) {
 	const tt = clampNum(t, 0, 1);
-	const motion = new MedicalMotion(ctx.familyKey, ctx.variantId, tt, !!ctx.data.slim, !!ctx.data.sleeve);
+	const motion = createMotion(ctx, tt);
 	const inv = motion.item.clone().invert();
 	const convert = (arm) => {
 		const d = inv.clone().multiply(arm).decompose();
@@ -1705,7 +1794,7 @@ function makeProceduralKey(ctx, t) {
 
 function captureProceduralKey() {
 	const ctx = getContext();
-	if (!ctx || !ctx.familyKey) return;
+	if (!ctx) return;
 	const t = getClock().t;
 	const key = makeProceduralKey(ctx, t);
 	const keys = ctx.data.keys;
@@ -1720,7 +1809,7 @@ function captureProceduralKey() {
 
 function bakeHandKeys(interval) {
 	const ctx = getContext();
-	if (!ctx || !ctx.familyKey) return;
+	if (!ctx) return;
 	const step = clampNum(Number(interval) || 0.05, 0.01, 1);
 	const n = Math.max(1, Math.round(1 / step));
 	const keys = [];
@@ -1885,9 +1974,9 @@ function compileProjectObject() {
 
 function exportToProject() {
 	const ctx = getContext();
-	if (!ctx || !ctx.family) {
-		ui.exportStatus = { ok: false, text: '未识别的模型名，无法确定导出目标' };
-		notify('EFB: 未识别的模型名，未导出');
+	if (!ctx) {
+		ui.exportStatus = { ok: false, text: '当前项目不是 GeckoLib Animated Model，无法导出' };
+		notify('EFB: 当前项目不支持导出');
 		return false;
 	}
 	const paths = projectPaths(ctx.data);
@@ -2099,6 +2188,7 @@ function createPanel() {
 					fmt(v, digits = 2) { return fmtNum(v, digits); },
 					flag(name, value) { setHandFlag(name, value); this.refreshNow(); },
 					setVariant(v) { setVariant(v); this.refreshNow(); },
+					setMotionFamily(v) { setMotionFamily(v); this.refreshNow(); },
 					setView(v) { applyViewMode(v); this.refreshNow(); },
 					enterAnimate() { enterAnimateModeForPreview(); this.refreshNow(); },
 					realignView() { realignViewCamera(); this.refreshNow(); },
@@ -2221,11 +2311,17 @@ function createPanel() {
 		<section class="efb-card">
 			<div class="efb-head">
 				<label class="efb-switch"><input type="checkbox" :checked="snap.showHands" @change="flag('showHands', $event.target.checked)"><span>显示手部预览</span></label>
-				<span class="efb-tag">{{ snap.familyLabel || '未识别模型' }}</span>
+				<span class="efb-tag">{{ snap.familyLabel || '未注册动作 · 回退预览' }}</span>
 			</div>
-			<div v-if="!snap.familyLabel" class="efb-note efb-warn">模型名「{{ snap.name }}」不在 Java 手部动作表里（injector / blister / salve / strap / splint / wrap / pouch / surgery），手部预览与导出不可用。</div>
-			<template v-else>
-				<label class="efb-field"><span>动作变体（Java 中的 id 分支）</span>
+			<div v-if="!snap.motionKnown" class="efb-note efb-warn">模型名「{{ snap.name }}」未注册 Java 手部动作：预览使用{{ snap.motionGeneric ? '通用回退动作' : '下方所选动作模型' }}，导出不受影响。</div>
+			<template>
+				<label v-if="!snap.motionKnown" class="efb-field"><span>动作模型（预览来源，默认通用回退）</span>
+					<select :value="snap.motionFamily" @change="setMotionFamily($event.target.value)">
+						<option value="">通用回退动作（默认）</option>
+						<option v-for="f in snap.motionOptions" :key="f.id" :value="f.id">{{ f.label }}</option>
+					</select>
+				</label>
+				<label v-if="snap.variants.length" class="efb-field"><span>动作变体（Java 中的 id 分支）</span>
 					<select :value="snap.variant" @change="setVariant($event.target.value)">
 						<option v-for="v in snap.variants" :key="v.id" :value="v.id">{{ v.label }}</option>
 					</select>
@@ -2262,7 +2358,7 @@ function createPanel() {
 					<span class="efb-phase-name">{{ clock.phaseName }}</span>
 					<span class="efb-muted">{{ clock.phaseRange }}</span>
 				</div>
-				<canvas ref="strip" class="efb-strip" title="黄点 = Java 手部事件；点击或拖动可跳转时间轴" @pointerdown="stripDown" @pointermove="stripMove" @pointerup="stripUp" @pointercancel="stripUp"></canvas>
+				<canvas ref="strip" class="efb-strip" title="黄点 = 手部事件；点击或拖动可跳转时间轴" @pointerdown="stripDown" @pointermove="stripMove" @pointerup="stripUp" @pointercancel="stripUp"></canvas>
 				<div class="efb-row efb-between">
 					<button class="efb-btn" @click="jumpMarker(-1)">上一个事件</button>
 					<button class="efb-btn efb-btn-primary" @click="togglePlay">{{ clock.playing ? '暂停' : '播放' }}</button>
@@ -2280,7 +2376,7 @@ function createPanel() {
 			</template>
 		</section>
 
-		<section v-if="snap.familyLabel" class="efb-card">
+		<section class="efb-card">
 			<div class="efb-card-title">手部关键帧 <span class="efb-badge" :class="snap.mode === 'custom' ? 'efb-badge-custom' : ''">{{ snap.mode === 'custom' ? '自定义' : 'Java 程序动作' }}</span></div>
 			<div class="efb-seg">
 				<button :class="['efb-seg-btn', snap.mode === 'auto' ? 'active' : '']" @click="setMode('auto')">程序动作</button>
@@ -2299,7 +2395,7 @@ function createPanel() {
 					<button class="efb-btn" @click="bake">烘焙程序动作</button>
 					<button class="efb-btn efb-btn-danger" :disabled="!snap.keyCount" @click="clearKeys">清空</button>
 				</div>
-				<div v-if="!snap.keyCount" class="efb-note efb-warn">还没有自定义关键帧，预览暂时沿用 Java 程序动作。点击「烘焙程序动作」生成整套关键帧，或用「在播放头取键」逐点添加。</div>
+				<div v-if="!snap.keyCount" class="efb-note efb-warn">还没有自定义关键帧，预览暂时沿用{{ snap.motionGeneric ? '通用回退动作' : 'Java 程序动作' }}。点击「烘焙程序动作」生成整套关键帧，或用「在播放头取键」逐点添加。</div>
 				<template v-else>
 					<div class="efb-keychips">
 						<button v-for="k in snap.keys" :key="k.t" :class="['efb-keychip', k.selected ? 'active' : '']" :title="'跳到 ' + fmt(k.time) + 's'" @click="selectKey(k.t)">{{ fmt(k.time) }}s</button>
@@ -2329,7 +2425,7 @@ function createPanel() {
 					<div v-else class="efb-note">点击上方时间标签选中关键帧，即可微调操作手/辅助手的位置与旋转；修改实时反映到 3D 预览。</div>
 				</template>
 			</template>
-			<div v-else class="efb-note">当前显示项目 Java 的双手程序动作（DoseMotion / FixationMotion / DressingMotion）。切到「自定义关键帧」后可烘焙成可编辑关键帧并微调。</div>
+			<div v-else class="efb-note">当前显示{{ snap.motionGeneric ? '通用回退动作' : '项目 Java 的双手程序动作（DoseMotion / FixationMotion / DressingMotion）' }}。切到「自定义关键帧」后可烘焙成可编辑关键帧并微调。</div>
 		</section>
 
 		<section class="efb-card">
@@ -2346,7 +2442,7 @@ function createPanel() {
 		<section class="efb-card">
 			<div class="efb-card-title">同步到项目</div>
 			<label class="efb-field"><span>项目根目录 <em v-if="snap.rootAuto">（自动识别）</em></span>
-				<input type="text" :value="snap.root" placeholder="E:/Dev/.../EscapeFromBlockov" :disabled="!snap.familyLabel" @change="setRoot($event.target.value)">
+				<input type="text" :value="snap.root" placeholder="E:/Dev/.../EscapeFromBlockov" @change="setRoot($event.target.value)">
 			</label>
 			<div v-if="snap.root" class="efb-paths">
 				<div title="几何模型"><span>geo</span><code>{{ snap.paths.geoRel }}</code></div>
@@ -2354,7 +2450,7 @@ function createPanel() {
 				<div title="Blockbench 源工程"><span>source</span><code>{{ snap.paths.sourceRel }}</code></div>
 			</div>
 			<div v-else class="efb-note efb-warn">未检测到项目根目录：请把 .bbmodel 保存在 models/medical/ 下，或在上面填写项目根目录。</div>
-			<button class="efb-btn efb-btn-primary efb-btn-wide" :disabled="!snap.familyLabel || !snap.root" @click="syncProject">导出 geo + animation + bbmodel 到项目</button>
+			<button class="efb-btn efb-btn-primary efb-btn-wide" :disabled="!snap.root" @click="syncProject">导出 geo + animation + bbmodel 到项目</button>
 			<div v-if="snap.exportStatus" class="efb-note" :class="snap.exportStatus.ok ? 'efb-ok-note' : 'efb-warn'">{{ snap.exportStatus.text }}</div>
 			<div class="efb-note">按当前 Blockbench 项目重新编译，覆盖写入项目资源目录；不会修改贴图与 Java 源码。</div>
 		</section>
