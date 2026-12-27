@@ -1,7 +1,8 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $MOD_ID = "escapefromblockov"
-$Root = "src\main\resources"
+$ProjectRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+$Root = "$ProjectRoot\src\main\resources"
 $CsvPath = "$Root\items.csv"
 $TagsDir = "$Root\data\$MOD_ID\tags\item"
 
@@ -30,9 +31,9 @@ foreach ($line in $lines) {
     $byType[$type] += "${MOD_ID}:$id"
 }
 
-# pc_cpu ÒÑÔÚ CSV£¬ÎŞĞèÊÖ¶¯²¹£»ÈôÒÔºó´Ó CSV É¾µô£¬ÔÙÕâÀï²¹
+# pc_cpu å·²åœ¨ CSVï¼Œæ— éœ€æ‰‹åŠ¨è¡¥ï¼›è‹¥ä»¥åä» CSV åˆ æ‰ï¼Œå†è¿™é‡Œè¡¥
 
-# 1. °´ Type ×Ô¶¯Éú³É´óÀà tag
+# 1. æŒ‰ Type è‡ªåŠ¨ç”Ÿæˆå¤§ç±» tag
 foreach ($type in $byType.Keys) {
     $values = @($byType[$type] | Sort-Object -Unique)
     $json = @{ values = $values } | ConvertTo-Json -Depth 3
@@ -41,7 +42,7 @@ foreach ($type in $byType.Keys) {
     Write-Host "Tag written: $type.json ($($values.Count))"
 }
 
-# 2. Õı½»²ú³ö/·ÖÀà tag
+# 2. æ­£äº¤äº§å‡º/åˆ†ç±» tag
 $extraTags = @{
     "hardware" = @(
         "pc_cpu","ram_stick","graphics_card","power_cord","bundle_of_wires",
@@ -66,7 +67,7 @@ foreach ($tagName in $extraTags.Keys) {
     [System.IO.File]::WriteAllText($tagFile, $json, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Tag written: $tagName.json ($($values.Count))"
 }
-# °´·ÖÀà + Level Éú³É×éºÏ tag
+# æŒ‰åˆ†ç±» + Level ç”Ÿæˆç»„åˆ tag
 $idToLevel = @{}
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }

@@ -1,11 +1,12 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $MOD_ID = "escapefromblockov"
-$Root = "src\main\resources"
+$ProjectRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+$Root = "$ProjectRoot\src\main\resources"
 $CsvPath = "$Root\items.csv"
 
 $ModelsDir = "$Root\assets\$MOD_ID\models\item"
-$LangDir = "$Root\assets\$MOD_ID\lang"
+$LangDir   = "$Root\assets\$MOD_ID\lang"
 
 New-Item -ItemType Directory -Force -Path $ModelsDir | Out-Null
 New-Item -ItemType Directory -Force -Path $LangDir | Out-Null
@@ -16,13 +17,14 @@ $zh = [ordered]@{}
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
+    # é€—å·ä¼˜å…ˆï¼ŒTab å…¼å®¹
     $parts = $line -split ","
     if ($parts.Count -lt 2) { $parts = $line -split "`t" }
 
     $cleanParts = $parts | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
     if ($cleanParts.Count -lt 2) { continue }
 
-    $id = $cleanParts[0]
+    $id   = $cleanParts[0]
     $name = $cleanParts[1]
 
     if ($id -eq "ID" -or $id -eq "id") { continue }
@@ -40,10 +42,10 @@ foreach ($line in $lines) {
     $zh["item.$MOD_ID.$id"] = $name
 }
 
-# ¶ÁÈ¡¾É·­Òë£¬Ö»¸üĞÂ CSV ÎïÆ·£»²»É¾³ıĞ­×÷ÕßÒÑÓĞ¼ü
+# è¯»å–æ—§ç¿»è¯‘ï¼Œåªæ›´æ–° CSV ç‰©å“ï¼›ä¸åˆ é™¤åä½œè€…å·²æœ‰é”®ï¼›è¾“å‡ºæŒ‰ key æ’åº
 foreach ($locale in "zh_cn", "en_us") {
-    $path = Join-Path (Get-Location) "$LangDir\$locale.json"
-    $entries = [ordered]@{}
+    $path = "$LangDir\$locale.json"
+    $entries = @{}
 
     if (Test-Path -LiteralPath $path) {
         $existing = Get-Content -Raw -Encoding UTF8 -LiteralPath $path | ConvertFrom-Json -ErrorAction Stop
@@ -53,12 +55,21 @@ foreach ($locale in "zh_cn", "en_us") {
     }
 
     foreach ($key in $zh.Keys) {
-        if ($locale -eq "zh_cn" -or !$entries.Contains($key)) {
+        if ($locale -eq "zh_cn" -or !$entries.ContainsKey($key)) {
             $entries[$key] = $zh[$key]
         }
     }
 
-    [System.IO.File]::WriteAllText($path, ($entries | ConvertTo-Json -Depth 2), [System.Text.UTF8Encoding]::new($false))
+    $sorted = [ordered]@{}
+    foreach ($key in ($entries.Keys | Sort-Object)) {
+        $sorted[$key] = $entries[$key]
+    }
+
+    [System.IO.File]::WriteAllText(
+        $path,
+        ($sorted | ConvertTo-Json -Depth 2),
+        [System.Text.UTF8Encoding]::new($false)
+    )
 }
 
 Write-Host "Done. Total: $($zh.Count) items"
