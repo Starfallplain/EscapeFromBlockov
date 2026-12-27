@@ -129,6 +129,10 @@ public class Config {
     public static final ModConfigSpec.IntValue LOOT_RARE_WEIGHT = BUILDER
             .comment("Relative weight of the rare loot tier.")
             .defineInRange("loot.rareWeight", 10, 0, 10000);
+    // ---------------------------------------------------------------- 视角灵敏度
+    public static final ModConfigSpec.DoubleValue FREE_LOOK_SENSITIVITY = BUILDER
+            .comment("Free-look camera sensitivity multiplier.")
+            .defineInRange("camera.freeLookSensitivity", 0.5D, 0.05D, 3.0D);
 
     static final ModConfigSpec SPEC = BUILDER.build();
 }

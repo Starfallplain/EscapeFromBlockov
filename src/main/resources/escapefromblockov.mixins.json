@@ -10,7 +10,8 @@
     "LocalPlayerSprintMixin",
     "MedicalPoseMixin",
     "MedicalHeldItemMixin",
-    "SlotPositionMixin"
+    "SlotPositionMixin",
+    "CameraMixin"
   ],
   "injectors": {
     "defaultRequire": 1
