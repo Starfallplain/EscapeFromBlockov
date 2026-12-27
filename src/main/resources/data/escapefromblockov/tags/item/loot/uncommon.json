@@ -1,0 +1,14 @@
+{
+  "values": [
+    "escapefromblockov:ram_stick",
+    "escapefromblockov:pc_cpu",
+    "escapefromblockov:electric_drill",
+    "escapefromblockov:gas_analyzer",
+    "escapefromblockov:geiger_muller_counter",
+    "escapefromblockov:electronic_components",
+    "escapefromblockov:server_ram_module",
+    "escapefromblockov:uhf_rfid_reader",
+    "escapefromblockov:flash_storage_module",
+    "escapefromblockov:graphics_card"
+  ]
+}

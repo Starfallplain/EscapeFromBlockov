@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.item.client;
 import cn.starfallplain.escapefromblockov.health.BodyPart;
 import cn.starfallplain.escapefromblockov.health.client.InventoryHealthPanel;
 import cn.starfallplain.escapefromblockov.item.api.TacticalContainerLayout;
+import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenu;
 import cn.starfallplain.escapefromblockov.ui.PixelUi;
 import cn.starfallplain.escapefromblockov.ui.SlotPositionAccessor;
 import java.util.ArrayList;
@@ -12,38 +13,61 @@ import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 
 /**
- * Full-screen EFT-style equipment page for the real vanilla inventory menu.
+ * Full-screen tactical equipment page backed by the authoritative
+ * {@link TacticalInventoryMenu}.
  *
- * <p>The class still extends {@link InventoryScreen}. Every armour, crafting, main-inventory
- * and hotbar slot is only moved with {@link SlotPositionAccessor}; menu indexes, click
- * handling, shift-click, drag placement and the medical drag target flow are unchanged.</p>
+ * <p>Only slots that exist in the menu are drawn. Container cells come exclusively from the
+ * synchronized capacity/columns/rows in the menu, and all player inventory and hotbar items
+ * remain reachable through their real slots.</p>
  */
-public final class TacticalInventoryScreen extends InventoryScreen implements InventoryHealthPanel {
-    private static final int MARGIN = 4;
+public final class TacticalInventoryScreen extends AbstractContainerScreen<TacticalInventoryMenu>
+        implements InventoryHealthPanel {
+    private static final int MARGIN = 2;
     private static final int PANEL_GAP = 3;
-    private static final int CONTAINER_HEADER = 14;
-    private static final int CONTAINER_CELL = 18;
-    private static final int EQUIPMENT_SLOT = 20;
-    private static final int HOTBAR_SLOT = 20;
-    private static final int HOTBAR_GAP = 2;
+    private static final int SECTION_HEADER = 11;
+    private static final int CELL = 18;
+    private static final int CONTAINER_CELL = 20;
+    private static final int EQUIP_CARD_WIDTH = 40;
+    private static final int EQUIP_CARD_HEIGHT = 26;
+    private static final int WEAPON_GAP = 4;
+    private static final int MAIN_COLUMNS = 9;
+    private static final int MAIN_ROWS = 3;
+    private static final int HOTBAR_HEIGHT = 30;
+    private static final int WEAPON_HEIGHT = 34;
+    private static final int MAX_CONTAINER_VISIBLE_ROWS = 2;
+    private static final int EMPTY_CONTAINER_HEIGHT = SECTION_HEADER + 9 + 2;
 
-    private static final EquipmentSpec[] EQUIPMENT = {
-            new EquipmentSpec("耳机", "EARPIECE", 1, Glyph.EARPIECE),
-            new EquipmentSpec("头", "HEAD", 5, Glyph.HEAD),
-            new EquipmentSpec("面", "FACE", 2, Glyph.FACE),
-            new EquipmentSpec("护甲", "ARMOR", 6, Glyph.ARMOR),
-            new EquipmentSpec("眼", "EYES", 0, Glyph.EYES),
-            new EquipmentSpec("腰带", "BELT", 3, Glyph.BELT),
-            new EquipmentSpec("主武器", "PRIMARY", 4, Glyph.PRIMARY),
-            new EquipmentSpec("副武器", "SECONDARY", 45, Glyph.SECONDARY),
-            new EquipmentSpec("枪套", "HOLSTER", 7, Glyph.HOLSTER),
-            new EquipmentSpec("刀鞘", "SHEATH", 8, Glyph.SHEATH)
+    private static final Component[] TABS = {
+            key("tab.overview"), key("tab.gear"), key("tab.health"), key("tab.skills"),
+            key("tab.map"), key("tab.quests"), key("tab.achievements")
+    };
+    private static final int ACTIVE_TAB = 1;
+
+    private static final EquipmentGroup[] EQUIPMENT_GROUPS = {
+            new EquipmentGroup(key("group.head"), new EquipmentSpec[]{
+                    new EquipmentSpec(key("equipment.head"), TacticalInventoryMenu.HEAD_SLOT, Glyph.HEAD),
+                    new EquipmentSpec(key("equipment.mask"), TacticalInventoryMenu.FACE_MASK_SLOT, Glyph.FACE_MASK),
+                    new EquipmentSpec(key("equipment.headset"), TacticalInventoryMenu.HEADSET_SLOT, Glyph.HEADSET)
+            }),
+            new EquipmentGroup(key("group.body"), new EquipmentSpec[]{
+                    new EquipmentSpec(key("equipment.body_armor"), TacticalInventoryMenu.CHEST_ARMOR_SLOT, Glyph.ARMOR),
+                    new EquipmentSpec(key("equipment.legs"), TacticalInventoryMenu.LEGS_SLOT, Glyph.LEGS),
+                    new EquipmentSpec(key("equipment.feet"), TacticalInventoryMenu.FEET_SLOT, Glyph.BOOTS)
+            }),
+            new EquipmentGroup(key("group.carry"), new EquipmentSpec[]{
+                    new EquipmentSpec(key("equipment.chest_rig.short"), TacticalInventoryMenu.CHEST_RIG_GEAR_SLOT, Glyph.CHEST_RIG),
+                    new EquipmentSpec(key("equipment.backpack"), TacticalInventoryMenu.BACKPACK_GEAR_SLOT, Glyph.BACKPACK),
+                    new EquipmentSpec(key("equipment.special.short"), TacticalInventoryMenu.SPECIAL_GEAR_SLOT, Glyph.SPECIAL)
+            })
     };
 
     private static final TacticalContainerLayout.Kind[] CONTAINER_ORDER = {
@@ -53,349 +77,414 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
             TacticalContainerLayout.Kind.SPECIAL
     };
 
-    private static final TabSpec[] NAVIGATION = {
-            new TabSpec("总览", "OVERVIEW"),
-            new TabSpec("装备", "GEAR"),
-            new TabSpec("健康", "HEALTH"),
-            new TabSpec("技能", "SKILLS"),
-            new TabSpec("地图", "MAP"),
-            new TabSpec("任务", "TASKS"),
-            new TabSpec("成就", "ACHIEVEMENTS")
-    };
-
     @Nullable
     private InventoryLayout activeLayout;
 
-    public TacticalInventoryScreen(LocalPlayer player) {
-        super(player);
+    private final int[] scrollRows = new int[TacticalContainerLayout.Kind.values().length];
+
+    public TacticalInventoryScreen(TacticalInventoryMenu menu, Inventory inventory, Component title) {
+        super(menu, inventory, title);
     }
 
-    /**
-     * Deliberately bypasses the inventory recipe-book initializer: its widget and parchment
-     * background are not part of the equipment page. The component stays at its safe default.
-     */
     @Override
     protected void init() {
         this.imageWidth = this.width;
         this.imageHeight = this.height;
-        this.titleLabelX = 0;
-        this.titleLabelY = 0;
-        this.inventoryLabelX = 0;
-        this.inventoryLabelY = 0;
+        super.init();
         this.leftPos = 0;
         this.topPos = 0;
-        this.activeLayout = null;
     }
 
-    /** The EFT backdrop replaces both the vanilla recipe background and the player preview. */
     @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {}
+    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || Minecraft.getInstance().options.hideGui || player.isSpectator()) return;
+
+        this.leftPos = 0;
+        this.topPos = 0;
+        InventoryLayout layout = buildLayout();
+        this.activeLayout = layout;
+        positionSlots(layout, mouseX, mouseY);
+
+        PixelUi.screenBackdrop(graphics, this.width, this.height);
+        drawTopBar(graphics, layout);
+        drawCharacterStageBackdrop(graphics, layout);
+
+        Rect character = layout.character();
+        InventoryScreen.renderEntityInInventoryFollowsMouse(graphics,
+                character.x(), character.y(), character.right(), character.bottom(),
+                layout.characterScale(), 0.0625F, mouseX, mouseY, player);
+
+        drawEquipmentSlots(graphics, layout, mouseX, mouseY);
+        drawWeaponSlot(graphics, layout.primary(), mouseX, mouseY);
+        drawWeaponSlot(graphics, layout.secondary(), mouseX, mouseY);
+        for (ContainerPlacement container : layout.containers()) {
+            drawContainer(graphics, container, mouseX, mouseY);
+        }
+        drawMainInventory(graphics, layout.mainInventory(), mouseX, mouseY);
+        drawHotbar(graphics, layout, mouseX, mouseY);
+    }
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {}
 
-    /** Prevents the uninitialised recipe-book component from ticking behind the custom page. */
-    @Override
-    public void containerTick() {}
-
-    /**
-     * Paints the page before vanilla slot items are rendered. This is also the only place where
-     * the dynamic container snapshot is read and where real slots are repositioned.
-     */
-    void renderTacticalBackground(GuiGraphics graphics, int mouseX, int mouseY) {
-        Minecraft minecraft = Minecraft.getInstance();
-        LocalPlayer player = minecraft.player;
-        if (player == null || minecraft.options.hideGui || player.isSpectator()) return;
-
-        this.imageWidth = this.width;
-        this.imageHeight = this.height;
-        this.leftPos = 0;
-        this.topPos = 0;
-
-        TacticalContainerLayout.Snapshot snapshot = TacticalContainerLayout.snapshot(player);
-        InventoryLayout layout = buildLayout(snapshot);
-        this.activeLayout = layout;
-        positionSlots(layout);
-
-        PixelUi.screenBackdrop(graphics, this.width, this.height);
-        drawNavigation(graphics, layout);
-        drawCharacterStage(graphics, layout);
-        drawEquipmentColumn(graphics, layout, mouseX, mouseY);
-
-        InventoryScreen.renderEntityInInventoryFollowsMouse(graphics,
-                layout.character().x(), layout.character().y(),
-                layout.character().right(), layout.character().bottom(),
-                layout.characterScale(), 0.0625F, mouseX, mouseY, player);
-
-        for (ContainerPlacement container : layout.containers()) {
-            drawContainer(graphics, container, mouseX, mouseY);
-        }
-        drawHotbar(graphics, layout, mouseX, mouseY);
-    }
-
-    /** Foreground layer: hover accents stay below the vanilla cursor stack and tooltip. */
+    /** Draws the entire hover frame after real slot items, keeping it aligned with slot hitboxes. */
     void renderTacticalForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         InventoryLayout layout = this.activeLayout;
-        if (layout == null || Minecraft.getInstance().player == null) return;
-
-        for (EquipmentPlacement equipment : layout.equipment()) {
-            Rect visual = equipment.visual();
-            int offset = (EQUIPMENT_SLOT - 16) / 2;
-            if (inside(mouseX, mouseY, visual.x() + offset, visual.y() + offset, 16, 16)) {
-                graphics.renderOutline(visual.x() - 1, visual.y() - 1,
-                        visual.width() + 2, visual.height() + 2, PixelUi.ACCENT);
-                break;
-            }
-        }
-        for (ContainerPlacement container : layout.containers()) {
-            Rect hovered = container.cellAt(mouseX, mouseY);
-            if (hovered != null) {
-                graphics.renderOutline(hovered.x(), hovered.y(),
-                        hovered.width(), hovered.height(), PixelUi.ACCENT);
-                return;
-            }
-        }
-        for (HotbarPlacement hotbar : layout.hotbar()) {
-            Rect visual = hotbar.visual();
-            int offset = (visual.width() - 16) / 2;
-            if (inside(mouseX, mouseY, visual.x() + offset, visual.y() + offset, 16, 16)) {
-                graphics.renderOutline(hotbar.visual().x(), hotbar.visual().y(),
-                        hotbar.visual().width(), hotbar.visual().height(), PixelUi.ACCENT);
-                return;
-            }
+        if (layout == null || this.hoveredSlot == null) return;
+        Rect hit = slotVisualRect(layout, this.hoveredSlot.index);
+        if (hit != null) {
+            graphics.renderOutline(hit.x(), hit.y(), hit.width(), hit.height(), PixelUi.HIGHLIGHT);
         }
     }
 
-    private InventoryLayout buildLayout(TacticalContainerLayout.Snapshot snapshot) {
-        int navHeight = Math.min(24, Math.max(19, this.height / 10));
-        int hotbarHeight = Math.min(32, Math.max(27, this.height / 8));
+    @Override
+    protected void renderSlot(GuiGraphics graphics, Slot slot) {
+        InventoryLayout layout = this.activeLayout;
+        int iconX = cardIconX(layout, slot.index);
+        int iconY = cardIconY(layout, slot.index);
+        if (iconX < 0 || !(slot instanceof SlotPositionAccessor accessor)) {
+            super.renderSlot(graphics, slot);
+            return;
+        }
+
+        int hitX = slot.x;
+        int hitY = slot.y;
+        accessor.efb$setX(iconX);
+        accessor.efb$setY(iconY);
+        super.renderSlot(graphics, slot);
+        accessor.efb$setX(hitX);
+        accessor.efb$setY(hitY);
+    }
+
+    @Override
+    protected void renderSlotHighlight(GuiGraphics graphics, Slot slot, int mouseX, int mouseY,
+                                       float partialTick) {
+        InventoryLayout layout = this.activeLayout;
+        WeaponPlacement weapon = layout == null ? null : layout.weapon(slot.index);
+        if (weapon != null) {
+            Rect rect = weapon.rect();
+            graphics.fill(rect.x() + 1, rect.y() + 1, rect.right() - 1,
+                    rect.bottom() - 1, 0x28B9C5C8);
+            return;
+        }
+        if (layout != null && cardIconX(layout, slot.index) >= 0) {
+            // Full-card hover outline is drawn by renderTacticalForeground.
+            return;
+        }
+        super.renderSlotHighlight(graphics, slot, mouseX, mouseY, partialTick);
+    }
+
+    private static int cardIconX(@Nullable InventoryLayout layout, int menuIndex) {
+        if (layout == null) return -1;
+        for (EquipmentPlacement equipment : layout.equipment()) {
+            if (equipment.menuIndex() == menuIndex) return equipment.rect().x() + 2;
+        }
+        if (layout.primary().menuIndex() == menuIndex) return layout.primary().itemX();
+        if (layout.secondary().menuIndex() == menuIndex) return layout.secondary().itemX();
+        return -1;
+    }
+
+    private static int cardIconY(@Nullable InventoryLayout layout, int menuIndex) {
+        if (layout == null) return -1;
+        for (EquipmentPlacement equipment : layout.equipment()) {
+            if (equipment.menuIndex() == menuIndex) return equipment.rect().y() + 2;
+        }
+        if (layout.primary().menuIndex() == menuIndex) return layout.primary().itemY();
+        if (layout.secondary().menuIndex() == menuIndex) return layout.secondary().itemY();
+        return -1;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        InventoryLayout layout = this.activeLayout;
+        if (layout != null && scrollY != 0.0D) {
+            for (ContainerPlacement container : layout.containers()) {
+                PanelShape shape = container.shape();
+                if (!shape.panel().contains(mouseX, mouseY)
+                        || shape.totalRows() <= shape.visibleRows()) continue;
+                int direction = scrollY < 0.0D ? 1 : -1;
+                int max = shape.totalRows() - shape.visibleRows();
+                int next = Math.max(0, Math.min(max, container.shape().firstRow() + direction));
+                this.scrollRows[container.kind().ordinal()] = next;
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        updateCardHitboxes((int) mouseX, (int) mouseY);
+        super.mouseMoved(mouseX, mouseY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        updateCardHitboxes((int) mouseX, (int) mouseY);
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button,
+                                double dragX, double dragY) {
+        updateCardHitboxes((int) mouseX, (int) mouseY);
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        updateCardHitboxes((int) mouseX, (int) mouseY);
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    /**
+     * Equipment and weapon cards are larger than a vanilla 16 px icon. Moving the real slot
+     * beside the pointer makes the inherited click/drag lookup cover the entire card, while
+     * renderSlot keeps the icon fixed in the card's item position.
+     */
+    private InventoryLayout buildLayout() {
+        int headerHeight = 20;
+        int hotbarHeight = HOTBAR_HEIGHT;
         int hotbarY = this.height - hotbarHeight;
-        int contentTop = navHeight + MARGIN;
+        int contentTop = headerHeight + MARGIN;
         int contentBottom = hotbarY - MARGIN;
         int contentHeight = Math.max(1, contentBottom - contentTop);
 
-        int rightMinimum = 124;
-        int leftMinimum = Math.min(150, Math.max(116, this.width - rightMinimum));
-        int leftWidth = Math.max(leftMinimum, Math.round(this.width * 0.41F));
-        leftWidth = Math.min(leftWidth, Math.min(214, this.width - rightMinimum));
-        leftWidth = Math.max(1, leftWidth);
+        int leftWidth = Math.max(196, Math.min(240, Math.round(this.width * 0.50F)));
+        int compactLeft = this.width - (MAIN_COLUMNS * CELL + 12) - MARGIN * 2 - PANEL_GAP;
+        leftWidth = Math.min(leftWidth, Math.max(196, compactLeft));
+        Rect equipmentSurface = new Rect(MARGIN, contentTop, Math.max(1, leftWidth), contentHeight);
 
-        Rect equipmentSurface = new Rect(MARGIN, contentTop, leftWidth - MARGIN, contentHeight);
-        int centerX = equipmentSurface.x() + equipmentSurface.width() / 2;
-        int rowStep = Math.min(33, Math.max(25, (contentHeight - 4) / 5));
-        int stackHeight = rowStep * 4 + EQUIPMENT_SLOT + 11;
-        int equipmentTop = equipmentSurface.y() + Math.max(3, (contentHeight - stackHeight) / 2);
-        int leftX = Math.max(6, centerX - 69);
-        int rightX = Math.min(equipmentSurface.right() - EQUIPMENT_SLOT - 5,
-                centerX + 48);
+        int secondaryY = equipmentSurface.bottom() - MARGIN - WEAPON_HEIGHT;
+        int primaryY = secondaryY - WEAPON_HEIGHT - WEAPON_GAP;
+        Rect primaryRect = new Rect(equipmentSurface.x() + 6, primaryY,
+                Math.max(1, equipmentSurface.width() - 12), WEAPON_HEIGHT);
+        Rect secondaryRect = new Rect(equipmentSurface.x() + 6, secondaryY,
+                Math.max(1, equipmentSurface.width() - 12), WEAPON_HEIGHT);
+        WeaponPlacement primary = weaponPlacement(key("weapon.primary"), key("weapon.primary_empty"),
+                TacticalInventoryMenu.PRIMARY_WEAPON_SLOT, primaryRect);
+        WeaponPlacement secondary = weaponPlacement(key("weapon.secondary"), key("weapon.secondary_empty"),
+                TacticalInventoryMenu.SECONDARY_WEAPON_SLOT, secondaryRect);
 
-        List<EquipmentPlacement> equipment = new ArrayList<>(EQUIPMENT.length);
-        for (int i = 0; i < EQUIPMENT.length; i++) {
-            boolean rightColumn = i >= 5;
-            int row = rightColumn ? i - 5 : i;
-            Rect visual = new Rect(rightColumn ? rightX : leftX,
-                    equipmentTop + row * rowStep, EQUIPMENT_SLOT, EQUIPMENT_SLOT);
-            equipment.add(new EquipmentPlacement(EQUIPMENT[i], visual, i));
+        int groupTop = equipmentSurface.y() + 4;
+        int equipBottom = primaryY - 6;
+        int pad = 4;
+        int colGap = 3;
+        int cardW = EQUIP_CARD_WIDTH;
+        int cardH = EQUIP_CARD_HEIGHT;
+        int x0 = equipmentSurface.x() + pad;
+        int x2 = equipmentSurface.right() - pad - cardW;
+        int characterX = x0 + cardW + colGap;
+        int x1 = x2 - cardW - colGap;
+        int characterRight = x1 - colGap;
+        Rect character = new Rect(characterX, groupTop,
+                Math.max(1, characterRight - characterX), Math.max(1, equipBottom - groupTop));
+        int characterScale = Math.max(34, Math.min(64,
+                Math.min(Math.round(character.width() * 0.62F),
+                        Math.round(character.height() * 0.44F))));
+
+        int[] groupColumns = {x0, x1, x2};
+        List<EquipmentPlacement> equipment = new ArrayList<>(
+                EQUIPMENT_GROUPS.length * EQUIPMENT_GROUPS[0].specs().length);
+        int usable = equipBottom - groupTop;
+        int cardGap = Math.max(3, (usable - 3 * cardH) / 2);
+        for (int g = 0; g < EQUIPMENT_GROUPS.length; g++) {
+            EquipmentSpec[] specs = EQUIPMENT_GROUPS[g].specs();
+            for (int i = 0; i < specs.length; i++) {
+                Rect rect = new Rect(groupColumns[g], groupTop + i * (cardH + cardGap),
+                        cardW, cardH);
+                equipment.add(new EquipmentPlacement(specs[i].label(), specs[i].menuIndex(),
+                        specs[i].glyph(), rect));
+            }
         }
 
-        int characterX = Math.max(leftX + EQUIPMENT_SLOT + 7, centerX - 39);
-        int characterRight = Math.min(rightX - 7, centerX + 39);
-        Rect character = new Rect(characterX, equipmentSurface.y() + 3,
-                Math.max(1, characterRight - characterX), Math.max(1, contentHeight - 6));
-        Rect healthRegion = new Rect(centerX - 43, equipmentSurface.y(),
-                Math.min(86, equipmentSurface.width() - 4), contentHeight);
+        int rightX = equipmentSurface.right() + PANEL_GAP;
+        int rightWidth = Math.max(1, this.width - rightX - MARGIN);
+        int mainHeight = SECTION_HEADER + MAIN_ROWS * CELL + 2;
+        int mainPanelY = contentBottom - mainHeight;
+        Rect mainPanel = new Rect(rightX, mainPanelY, rightWidth, mainHeight);
 
-        int containerX = equipmentSurface.right() + PANEL_GAP;
-        int containerWidth = Math.max(1, this.width - containerX - MARGIN);
-        int leftColumnWidth = Math.max(96, Math.round(containerWidth * 0.60F));
-        leftColumnWidth = Math.min(leftColumnWidth, containerWidth - 70 - PANEL_GAP);
-        int rightColumnWidth = Math.max(60, containerWidth - leftColumnWidth - PANEL_GAP);
-        int topHeight = Math.max(54, Math.round(contentHeight * 0.42F));
-        int bottomHeight = Math.max(70, contentHeight - topHeight - PANEL_GAP);
-
-        Rect[] panels = {
-                new Rect(containerX, contentTop, leftColumnWidth, topHeight),
-                new Rect(containerX + leftColumnWidth + PANEL_GAP, contentTop,
-                        rightColumnWidth, topHeight),
-                new Rect(containerX, contentTop + topHeight + PANEL_GAP,
-                        leftColumnWidth, bottomHeight),
-                new Rect(containerX + leftColumnWidth + PANEL_GAP,
-                        contentTop + topHeight + PANEL_GAP, rightColumnWidth, bottomHeight)
+        int colBWidth = Math.max(CONTAINER_CELL * 4 + 8, Math.round(rightWidth * 0.38F));
+        int colAWidth = Math.max(1, rightWidth - colBWidth - PANEL_GAP);
+        int colAX = rightX;
+        int colBX = rightX + colAWidth + PANEL_GAP;
+        TacticalContainerLayout.Kind[] columnA = {
+                TacticalContainerLayout.Kind.BACKPACK, TacticalContainerLayout.Kind.CHEST_RIG
+        };
+        TacticalContainerLayout.Kind[] columnB = {
+                TacticalContainerLayout.Kind.POCKETS, TacticalContainerLayout.Kind.SPECIAL
         };
 
-        List<PanelShape> shapes = new ArrayList<>(CONTAINER_ORDER.length);
-        int[] visibleCapacities = new int[CONTAINER_ORDER.length];
-        for (int i = 0; i < CONTAINER_ORDER.length; i++) {
-            TacticalContainerLayout.Layout containerLayout = snapshot.get(CONTAINER_ORDER[i]);
-            PanelShape shape = panelShape(panels[i], containerLayout);
-            shapes.add(shape);
-            visibleCapacities[i] = Math.min(containerLayout.slots(),
-                    shape.columns() * shape.rows());
-        }
-
-        int[] allotted = allocateVisibleSlots(visibleCapacities, 27);
         List<ContainerPlacement> containers = new ArrayList<>(CONTAINER_ORDER.length);
-        int nextMainSlot = 9;
-        for (int i = 0; i < CONTAINER_ORDER.length; i++) {
-            PanelShape shape = shapes.get(i);
-            TacticalContainerLayout.Layout containerLayout = snapshot.get(CONTAINER_ORDER[i]);
-            int usable = Math.min(allotted[i],
-                    Math.min(containerLayout.slots(), visibleCapacities[i]));
-            containers.add(new ContainerPlacement(CONTAINER_ORDER[i], containerLayout, shape,
-                    nextMainSlot, usable));
-            nextMainSlot += usable;
+        int ay = contentTop;
+        for (TacticalContainerLayout.Kind kind : columnA) {
+            ContainerPlacement placement = containerPlacement(kind, colAX, ay, colAWidth);
+            containers.add(placement);
+            ay = placement.shape().panel().bottom() + PANEL_GAP;
+        }
+        int by = contentTop;
+        for (TacticalContainerLayout.Kind kind : columnB) {
+            ContainerPlacement placement = containerPlacement(kind, colBX, by, colBWidth);
+            containers.add(placement);
+            by = placement.shape().panel().bottom() + PANEL_GAP;
         }
 
-        int hotbarWidth = Math.min(HOTBAR_SLOT,
-                Math.max(16, (this.width - 36 - HOTBAR_GAP * 8) / 9));
-        int hotbarTotal = hotbarWidth * 9 + HOTBAR_GAP * 8;
-        int hotbarX = Math.max(16, (this.width - hotbarTotal) / 2);
-        int hotbarSlotY = hotbarY + (hotbarHeight - hotbarWidth) / 2 + 1;
-        List<HotbarPlacement> hotbar = new ArrayList<>(9);
-        for (int i = 0; i < 9; i++) {
-            Rect visual = new Rect(hotbarX + i * (hotbarWidth + HOTBAR_GAP),
-                    hotbarSlotY, hotbarWidth, hotbarWidth);
-            hotbar.add(new HotbarPlacement(visual, 36 + i, i));
+        int mainGridWidth = MAIN_COLUMNS * CELL;
+        int mainGridX = mainPanel.x() + Math.max(4, (mainPanel.width() - mainGridWidth) / 2);
+        int mainGridY = mainPanel.y() + SECTION_HEADER + 2;
+        MainInventoryPlacement mainInventory = new MainInventoryPlacement(mainPanel,
+                mainGridX, mainGridY, countUsed(TacticalInventoryMenu.MAIN_INVENTORY_START,
+                        TacticalInventoryMenu.MAIN_INVENTORY_COUNT));
+
+        int hotbarWidth = TacticalInventoryMenu.HOTBAR_COUNT * CONTAINER_CELL;
+        int hotbarX = Math.max(8, (this.width - hotbarWidth) / 2);
+        List<HotbarPlacement> hotbar = new ArrayList<>(TacticalInventoryMenu.HOTBAR_COUNT);
+        for (int i = 0; i < TacticalInventoryMenu.HOTBAR_COUNT; i++) {
+            Rect rect = new Rect(hotbarX + i * CONTAINER_CELL, hotbarY + 3,
+                    CONTAINER_CELL, CONTAINER_CELL);
+            hotbar.add(new HotbarPlacement(TacticalInventoryMenu.HOTBAR_START + i, rect, i + 1));
         }
 
-        int characterScale = (int) Math.max(38.0F, Math.min(64.0F, contentHeight * 0.31F));
-        return new InventoryLayout(navHeight, hotbarY, hotbarHeight, equipmentSurface,
-                character, healthRegion, characterScale, List.copyOf(equipment),
-                List.copyOf(containers), List.copyOf(hotbar));
+        return new InventoryLayout(headerHeight, hotbarY, hotbarHeight, equipmentSurface,
+                character, characterScale, List.copyOf(equipment), primary, secondary,
+                List.copyOf(containers), mainInventory, List.copyOf(hotbar));
     }
 
-    private PanelShape panelShape(Rect panel, TacticalContainerLayout.Layout layout) {
-        int availableWidth = Math.max(1, panel.width() - 8);
-        int availableHeight = Math.max(1, panel.height() - CONTAINER_HEADER - 5);
-        int columns = Math.min(layout.columns(), Math.max(1, availableWidth / CONTAINER_CELL));
-        int rows = Math.min(layout.rows(), Math.max(1, availableHeight / CONTAINER_CELL));
+    private ContainerPlacement containerPlacement(TacticalContainerLayout.Kind kind, int x, int y, int width) {
+        int capacity = Math.max(0, this.menu.getContainerCapacity(kind));
+        int columns = Math.max(0, this.menu.getContainerColumns(kind));
+        int used = countUsedContainer(kind, capacity);
+        PanelShape shape = panelShape(x, y, width, kind, capacity, columns);
+        Component title = containerName(kind);
+        if (capacity > 0 && kind != TacticalContainerLayout.Kind.POCKETS) {
+            title = title.copy().append("·").append(Component.translatable(
+                    "tactical.escapefromblockov.container.slot_count", capacity));
+        }
+        Component meta = capacity > 0
+                ? Component.literal(used + "/" + capacity)
+                : Component.translatable("tactical.escapefromblockov.container.empty");
+        return new ContainerPlacement(kind, title, meta, capacity, used, shape);
+    }
+
+    private PanelShape panelShape(int x, int y, int width, TacticalContainerLayout.Kind kind,
+                                  int capacity, int columns) {
+        if (capacity <= 0 || columns <= 0) {
+            return new PanelShape(new Rect(x, y, width, EMPTY_CONTAINER_HEIGHT),
+                    x, y + SECTION_HEADER, 0, 0, 0, 0);
+        }
+        int rows = (capacity + columns - 1) / columns;
+        int visibleRows = Math.min(rows, MAX_CONTAINER_VISIBLE_ROWS);
+        int maxFirstRow = Math.max(0, rows - visibleRows);
+        int firstRow = Math.max(0, Math.min(maxFirstRow, this.scrollRows[kind.ordinal()]));
+        this.scrollRows[kind.ordinal()] = firstRow;
+
         int gridWidth = columns * CONTAINER_CELL;
-        int gridHeight = rows * CONTAINER_CELL;
-        int gridX = panel.x() + (panel.width() - gridWidth) / 2;
-        int gridY = panel.y() + CONTAINER_HEADER
-                + Math.max(1, (availableHeight - gridHeight) / 2);
-        return new PanelShape(panel, gridX, gridY, columns, rows);
+        int gridHeight = visibleRows * CONTAINER_CELL;
+        int panelHeight = SECTION_HEADER + gridHeight + 3;
+        int gridX = x + Math.max(2, (width - gridWidth) / 2);
+        int gridY = y + SECTION_HEADER + 2;
+        return new PanelShape(new Rect(x, y, width, panelHeight), gridX, gridY,
+                columns, rows, visibleRows, firstRow);
     }
 
-    /** Proportional allocation with one guaranteed visible cell per non-empty container. */
-    private static int[] allocateVisibleSlots(int[] capacities, int availableSlots) {
-        int[] result = new int[capacities.length];
-        int nonEmpty = 0;
-        int capacitySum = 0;
-        for (int capacity : capacities) {
-            if (capacity > 0) nonEmpty++;
-            capacitySum += Math.max(0, capacity);
-        }
-        if (nonEmpty == 0 || availableSlots <= 0) return result;
-        if (availableSlots <= nonEmpty) {
-            int remaining = availableSlots;
-            for (int i = 0; i < capacities.length && remaining > 0; i++) {
-                if (capacities[i] > 0) {
-                    result[i] = 1;
-                    remaining--;
-                }
-            }
-            return result;
-        }
-        if (availableSlots >= capacitySum) {
-            for (int i = 0; i < capacities.length; i++) {
-                result[i] = Math.max(0, capacities[i]);
-            }
-            return result;
-        }
+    private void positionSlots(InventoryLayout layout, int mouseX, int mouseY) {
+        updateCardHitboxes(mouseX, mouseY);
 
-        int remaining = availableSlots - nonEmpty;
-        int residualCapacity = capacitySum - nonEmpty;
-        double[] fractions = new double[capacities.length];
-        for (int i = 0; i < capacities.length; i++) {
-            if (capacities[i] <= 0) continue;
-            result[i] = 1;
-            double exact = remaining * (double) (capacities[i] - 1) / residualCapacity;
-            int extra = (int) Math.floor(exact);
-            result[i] += extra;
-            remaining -= extra;
-            fractions[i] = exact - extra;
-        }
-        while (remaining > 0) {
-            int best = -1;
-            for (int i = 0; i < capacities.length; i++) {
-                if (result[i] >= capacities[i]) continue;
-                if (best < 0 || fractions[i] > fractions[best]) best = i;
+        for (TacticalContainerLayout.Kind kind : CONTAINER_ORDER) {
+            int start = this.menu.firstSlot(kind);
+            int max = TacticalInventoryMenu.CONTAINER_MAX_SLOTS;
+            for (int cell = 0; cell < max; cell++) {
+                placeOffscreen(this.menu.getSlot(start + cell), cell);
             }
-            if (best < 0) break;
-            result[best]++;
-            fractions[best] = -1.0;
-            remaining--;
-        }
-        return result;
-    }
-
-    private void positionSlots(InventoryLayout layout) {
-        for (EquipmentPlacement equipment : layout.equipment()) {
-            Slot slot = menu.getSlot(equipment.spec().menuIndex());
-            placeSlot(slot, equipment.visual().x() + 2, equipment.visual().y() + 2);
         }
         for (ContainerPlacement container : layout.containers()) {
             PanelShape shape = container.shape();
-            for (int index = 0; index < container.usable(); index++) {
-                int slotIndex = container.firstSlot() + index;
-                if (slotIndex >= menu.slots.size()) break;
-                int column = index % shape.columns();
-                int row = index / shape.columns();
-                if (row >= shape.rows()) break;
-                int x = shape.gridX() + column * CONTAINER_CELL + 1;
-                int y = shape.gridY() + row * CONTAINER_CELL + 1;
-                placeSlot(menu.getSlot(slotIndex), x, y);
+            int firstCell = shape.firstRow() * shape.columns();
+            int visibleCells = shape.visibleRows() * shape.columns();
+            for (int visible = 0; visible < visibleCells; visible++) {
+                int cell = firstCell + visible;
+                if (cell >= container.capacity()) break;
+                int column = cell % shape.columns();
+                int row = cell / shape.columns();
+                if (row < shape.firstRow() || row >= shape.firstRow() + shape.visibleRows()) continue;
+                int x = shape.gridX() + (column - shape.firstColumn()) * CONTAINER_CELL;
+                int y = shape.gridY() + (row - shape.firstRow()) * CONTAINER_CELL;
+                placeVisibleSlot(this.menu.getSlot(this.menu.firstSlot(container.kind()) + cell),
+                        x + 1, y + 1);
             }
         }
-        for (HotbarPlacement hotbar : layout.hotbar()) {
-            int offset = (HOTBAR_SLOT - 16) / 2;
-            placeSlot(menu.getSlot(hotbar.menuIndex()), hotbar.visual().x() + offset,
-                    hotbar.visual().y() + offset);
+
+        MainInventoryPlacement main = layout.mainInventory();
+        for (int index = 0; index < TacticalInventoryMenu.MAIN_INVENTORY_COUNT; index++) {
+            int column = index % MAIN_COLUMNS;
+            int row = index / MAIN_COLUMNS;
+            placeVisibleSlot(this.menu.getSlot(TacticalInventoryMenu.MAIN_INVENTORY_START + index),
+                    main.gridX() + column * CELL + 1, main.gridY() + row * CELL + 1);
         }
-        // Extreme snapshots can have fewer visible cells than the 27 real main slots.
-        // Keep any remaining real slots off-screen instead of overlapping live controls.
-        int mapped = 9 + layout.containers().stream().mapToInt(ContainerPlacement::usable).sum();
-        for (int slotIndex = mapped; slotIndex < 36; slotIndex++) {
-            placeSlot(menu.getSlot(slotIndex), -10_000 - slotIndex, -10_000);
+        for (HotbarPlacement placement : layout.hotbar()) {
+            placeVisibleSlot(this.menu.getSlot(placement.menuIndex()),
+                    placement.rect().x() + 4, placement.rect().y() + 3);
         }
     }
 
-    private static void placeSlot(Slot slot, int absoluteX, int absoluteY) {
+    private void updateCardHitboxes(int mouseX, int mouseY) {
+        InventoryLayout layout = this.activeLayout;
+        if (layout == null) return;
+        for (EquipmentPlacement placement : layout.equipment()) {
+            positionCardSlot(placement.menuIndex(), placement.rect(),
+                    placement.rect().x() + 2, placement.rect().y() + 2, mouseX, mouseY);
+        }
+        positionCardSlot(layout.primary().menuIndex(), layout.primary().rect(),
+                layout.primary().itemX(), layout.primary().itemY(), mouseX, mouseY);
+        positionCardSlot(layout.secondary().menuIndex(), layout.secondary().rect(),
+                layout.secondary().itemX(), layout.secondary().itemY(), mouseX, mouseY);
+    }
+
+    private void positionCardSlot(int menuIndex, Rect rect, int itemX, int itemY,
+                                  int mouseX, int mouseY) {
+        Slot slot = this.menu.getSlot(menuIndex);
+        if (rect.contains(mouseX, mouseY)) {
+            placeVisibleSlot(slot, mouseX - 8, mouseY - 8);
+        } else {
+            placeVisibleSlot(slot, itemX, itemY);
+        }
+    }
+
+    private static void placeVisibleSlot(Slot slot, int x, int y) {
         if (slot instanceof SlotPositionAccessor accessor) {
-            accessor.efb$setX(absoluteX);
-            accessor.efb$setY(absoluteY);
+            accessor.efb$setX(x);
+            accessor.efb$setY(y);
         }
     }
 
-    private void drawNavigation(GuiGraphics graphics, InventoryLayout layout) {
+    private static void placeOffscreen(Slot slot, int index) {
+        placeVisibleSlot(slot, -10_000 - index, -10_000);
+    }
+
+    private void drawTopBar(GuiGraphics graphics, InventoryLayout layout) {
         Font font = Minecraft.getInstance().font;
-        int gap = 2;
-        int left = 8;
-        int right = this.width - 8;
-        int tabWidth = Math.max(24, (right - left - gap * (NAVIGATION.length - 1))
-                / NAVIGATION.length);
-        int height = layout.navHeight() - 3;
-        for (int i = 0; i < NAVIGATION.length; i++) {
-            int x = left + i * (tabWidth + gap);
-            boolean active = i == 1;
-            PixelUi.slantedTab(graphics, x, 1, tabWidth, height, active, false);
-            String label = localized(NAVIGATION[i].zh(), NAVIGATION[i].en());
-            int textWidth = font.width(label);
-            if (textWidth > tabWidth - 4) {
-                label = localized("装备", "GEAR");
-                textWidth = font.width(label);
+        PixelUi.headerStrip(graphics, 0, 0, this.width, layout.headerHeight());
+        graphics.fill(0, layout.headerHeight() - 2, this.width, layout.headerHeight(), PixelUi.ACCENT_DARK);
+
+        int tabX = 8;
+        for (int i = 0; i < TABS.length; i++) {
+            Component tab = TABS[i];
+            int tabWidth = font.width(tab) + 12;
+            boolean active = i == ACTIVE_TAB;
+            if (active) {
+                graphics.fill(tabX, 2, tabX + tabWidth, layout.headerHeight() - 2,
+                        PixelUi.NAV_LIGHT);
+                graphics.fill(tabX, layout.headerHeight() - 4, tabX + tabWidth,
+                        layout.headerHeight() - 2, PixelUi.ACCENT);
             }
-            graphics.drawString(font, label, x + (tabWidth - textWidth) / 2,
-                    4, active ? PixelUi.PANEL_DEEP : PixelUi.TEXT, false);
+            graphics.drawString(font, tab, tabX + 6, 7,
+                    active ? PixelUi.TEXT : PixelUi.TEXT_DIM, false);
+            tabX += tabWidth + 2;
         }
-        graphics.fill(0, layout.navHeight() - 1, this.width, layout.navHeight(),
-                PixelUi.BORDER_DARK);
-        graphics.fill(8, layout.navHeight() - 2, this.width - 8, layout.navHeight(),
-                PixelUi.ACCENT_DARK);
     }
 
-    private void drawCharacterStage(GuiGraphics graphics, InventoryLayout layout) {
+    private void drawCharacterStageBackdrop(GuiGraphics graphics, InventoryLayout layout) {
         Rect panel = layout.equipmentSurface();
         PixelUi.panel(graphics, panel.x(), panel.y(), panel.width(), panel.height());
         PixelUi.equipmentSurface(graphics, panel.x() + 1, panel.y() + 1,
@@ -403,43 +492,107 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
 
         Rect character = layout.character();
         graphics.fillGradient(character.x(), character.y(), character.right(), character.bottom(),
-                0x301B3440, 0x08060B0F);
-        int centerX = character.x() + character.width() / 2;
-        for (int y = character.y() + 4; y < character.bottom(); y += 6) {
-            graphics.fill(centerX, y, centerX + 1, Math.min(y + 3, character.bottom()),
-                    0x223D5661);
-        }
-        int floorY = character.y() + character.height() * 86 / 100;
-        graphics.fill(character.x() + 3, floorY, character.right() - 3, floorY + 1,
-                0x4452636B);
-        graphics.fill(character.x() + 7, floorY + 1, character.right() - 7, floorY + 2,
-                0x221D2D34);
-        drawCornerBrackets(graphics, character, PixelUi.BORDER, 6);
-        graphics.drawString(Minecraft.getInstance().font,
-                localized("角色", "OPERATOR"), panel.x() + 6, panel.y() + 4,
-                PixelUi.TEXT_DIM, false);
+                0x281B3440, 0x06060B0F);
+        int floorY = character.bottom() - 12;
+        graphics.fill(character.x() + 8, floorY, character.right() - 8, floorY + 1,
+                0x3852636B);
+        graphics.fill(character.x() + 18, floorY + 1, character.right() - 18, floorY + 2,
+                0x1E1D2D34);
+        drawCornerBrackets(graphics, character, PixelUi.BORDER_DARK, 8);
     }
 
-    private void drawEquipmentColumn(GuiGraphics graphics, InventoryLayout layout,
-                                     int mouseX, int mouseY) {
-        Minecraft minecraft = Minecraft.getInstance();
-        Font font = minecraft.font;
+    private void drawEquipmentSlots(GuiGraphics graphics, InventoryLayout layout,
+                                    int mouseX, int mouseY) {
+        Font font = Minecraft.getInstance().font;
         for (EquipmentPlacement placement : layout.equipment()) {
-            Rect visual = placement.visual();
-            int offset = (EQUIPMENT_SLOT - 16) / 2;
-            boolean hovered = inside(mouseX, mouseY, visual.x() + offset, visual.y() + offset,
-                    16, 16);
-            Slot slot = menu.getSlot(placement.spec().menuIndex());
-            PixelUi.tacticalSlot(graphics, visual.x(), visual.y(), visual.width(), visual.height(),
-                    !slot.getItem().isEmpty(), hovered);
-            if (slot.getItem().isEmpty()) {
-                drawGlyph(graphics, placement.spec().glyph(), visual.x(), visual.y(),
-                        hovered ? PixelUi.TEXT : PixelUi.BORDER);
-            }
-            String label = localized(placement.spec().zh(), placement.spec().en());
-            graphics.drawCenteredString(font, label, visual.x() + visual.width() / 2,
-                    visual.y() + visual.height() + 2,
-                    hovered ? PixelUi.TEXT : PixelUi.TEXT_DIM);
+            Rect rect = placement.rect();
+            Slot slot = this.menu.getSlot(placement.menuIndex());
+            ItemStack stack = slot.getItem();
+            boolean occupied = !stack.isEmpty();
+            boolean hovered = rect.contains(mouseX, mouseY);
+            drawEquipmentCard(graphics, font, placement, stack, occupied, hovered);
+        }
+    }
+
+    /** Large EFT-style equipment card with icon, name and a durability/count footer. */
+    private void drawEquipmentCard(GuiGraphics graphics, Font font, EquipmentPlacement placement,
+                                   ItemStack stack, boolean occupied, boolean hovered) {
+        Rect rect = placement.rect();
+        PixelUi.tacticalSlot(graphics, rect.x(), rect.y(), rect.width(), rect.height(),
+                occupied, hovered);
+        if (!occupied) {
+            drawGlyph(graphics, placement.glyph(), rect.x() + 2, rect.y() + 2,
+                    hovered ? PixelUi.TEXT : PixelUi.BORDER);
+        }
+        graphics.drawString(font, placement.label(), rect.x() + 20, rect.y() + 5,
+                occupied ? PixelUi.TEXT : PixelUi.TEXT_DIM, false);
+        drawCardFooter(graphics, font, rect, stack);
+    }
+
+    private void drawCardFooter(GuiGraphics graphics, Font font, Rect rect, ItemStack stack) {
+        if (stack.isEmpty()) return;
+        float ratio = durabilityRatio(stack);
+        int footerY = rect.bottom() - 6;
+        int footerWidth = rect.width() - 8;
+        if (ratio >= 0.0F) {
+            PixelUi.bar(graphics, rect.x() + 4, footerY, footerWidth, 3, ratio,
+                    PixelUi.healthColor(ratio, false), PixelUi.SLOT_BG);
+        } else if (stack.getCount() > 1) {
+            String count = "×" + stack.getCount();
+            graphics.drawString(font, count, rect.right() - 4 - font.width(count), footerY - 4,
+                    PixelUi.TEXT_DIM, false);
+        }
+    }
+
+    private static float durabilityRatio(ItemStack stack) {
+        if (!stack.isDamageableItem()) return -1.0F;
+        int max = stack.getMaxDamage();
+        if (max <= 0) return -1.0F;
+        return Math.max(0.0F, Math.min(1.0F, (max - stack.getDamageValue()) / (float) max));
+    }
+
+    private void drawWeaponSlot(GuiGraphics graphics, WeaponPlacement weapon,
+                                int mouseX, int mouseY) {
+        Font font = Minecraft.getInstance().font;
+        Rect rect = weapon.rect();
+        Slot slot = this.menu.getSlot(weapon.menuIndex());
+        ItemStack stack = slot.getItem();
+        boolean hovered = rect.contains(mouseX, mouseY);
+        PixelUi.weaponSlot(graphics, rect.x(), rect.y(), rect.width(), rect.height(),
+                !stack.isEmpty(), hovered);
+
+        int dividerX = rect.x() + 32;
+        graphics.fill(dividerX, rect.y() + 6, dividerX + 1, rect.bottom() - 6,
+                hovered ? PixelUi.HIGHLIGHT : PixelUi.BORDER_DARK);
+        graphics.drawString(font, weapon.title(), rect.x() + 8, rect.y() + 4,
+                hovered ? PixelUi.TEXT : PixelUi.TEXT_DIM, false);
+
+        if (stack.isEmpty()) {
+            graphics.drawString(font, weapon.emptyHint(), dividerX + 10, rect.y() + 18,
+                    hovered ? PixelUi.TEXT : PixelUi.TEXT_FAINT, false);
+        } else {
+            String name = stack.getHoverName().getString();
+            int nameX = dividerX + 10;
+            int maxWidth = Math.max(16, rect.right() - nameX - 8);
+            graphics.drawString(font, font.plainSubstrByWidth(name, maxWidth),
+                    nameX, rect.y() + 7,
+                    hovered ? PixelUi.TEXT : PixelUi.TEXT, false);
+            drawWeaponInfo(graphics, font, rect, stack, nameX);
+        }
+    }
+
+    private void drawWeaponInfo(GuiGraphics graphics, Font font, Rect rect, ItemStack stack, int x) {
+        float ratio = durabilityRatio(stack);
+        if (ratio >= 0.0F) {
+            int barWidth = Math.min(74, Math.max(24, rect.right() - x - 66));
+            PixelUi.bar(graphics, x, rect.y() + 25, barWidth, 4, ratio,
+                    PixelUi.healthColor(ratio, false), PixelUi.SLOT_BG);
+            int remaining = stack.getMaxDamage() - stack.getDamageValue();
+            graphics.drawString(font, remaining + "/" + stack.getMaxDamage(),
+                    x + barWidth + 6, rect.y() + 22, PixelUi.TEXT_DIM, false);
+        } else if (stack.getCount() > 1) {
+            graphics.drawString(font, "×" + stack.getCount(), x, rect.y() + 24,
+                    PixelUi.TEXT_DIM, false);
         }
     }
 
@@ -448,129 +601,242 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
         PanelShape shape = container.shape();
         Rect panel = shape.panel();
         PixelUi.panel(graphics, panel.x(), panel.y(), panel.width(), panel.height());
-        PixelUi.headerStrip(graphics, panel.x() + 1, panel.y() + 1, panel.width() - 2,
-                CONTAINER_HEADER);
+        PixelUi.headerStrip(graphics, panel.x() + 1, panel.y() + 1,
+                panel.width() - 2, SECTION_HEADER - 1);
+        drawSectionHeading(graphics, panel, container.title(), container.meta());
 
-        Font font = Minecraft.getInstance().font;
-        String title = containerTitle(container.kind());
-        graphics.drawString(font, title, panel.x() + 5, panel.y() + 3, PixelUi.TEXT, true);
-        String meta = container.usable() + "/" + container.layout().slots() + " "
-                + container.layout().columns() + ":" + container.layout().rows();
-        PixelUi.drawTinyRight(graphics, meta, panel.right() - 5, panel.y() + 5,
-                container.usable() > 0 ? PixelUi.ACCENT : PixelUi.TEXT_FAINT);
+        if (container.capacity() <= 0 || shape.columns() <= 0) {
+            Font font = Minecraft.getInstance().font;
+            Component empty = Component.translatable("tactical.escapefromblockov.container.not_equipped",
+                    containerName(container.kind()));
+            int centerX = panel.x() + panel.width() / 2;
+            int centerY = panel.y() + SECTION_HEADER + (panel.height() - SECTION_HEADER) / 2 - 4;
+            graphics.drawCenteredString(font, empty, centerX, centerY, PixelUi.TEXT_FAINT);
+            return;
+        }
 
-        int visibleCells = shape.columns() * shape.rows();
-        for (int index = 0; index < visibleCells; index++) {
-            int column = index % shape.columns();
-            int row = index / shape.columns();
-            int x = shape.gridX() + column * CONTAINER_CELL;
-            int y = shape.gridY() + row * CONTAINER_CELL;
-            boolean mapped = index < container.usable();
-            boolean backed = index < container.layout().slots();
-            if (mapped && backed) {
-                Slot slot = menu.getSlot(container.firstSlot() + index);
-                boolean hovered = inside(mouseX, mouseY, x + 1, y + 1, 16, 16);
-                boolean occupied = !slot.getItem().isEmpty();
-                PixelUi.tacticalSlot(graphics, x, y, CONTAINER_CELL, CONTAINER_CELL,
-                        occupied, hovered);
-            } else {
-                drawLockedCell(graphics, x, y, CONTAINER_CELL, backed);
+        for (int visibleRow = 0; visibleRow < shape.visibleRows(); visibleRow++) {
+            int row = shape.firstRow() + visibleRow;
+            for (int column = 0; column < shape.columns(); column++) {
+                int cell = row * shape.columns() + column;
+                if (cell >= container.capacity()) break;
+                int x = shape.gridX() + column * CONTAINER_CELL;
+                int y = shape.gridY() + visibleRow * CONTAINER_CELL;
+                drawRealSlot(graphics, this.menu.getSlot(
+                                this.menu.firstSlot(container.kind()) + cell),
+                        new Rect(x, y, CONTAINER_CELL, CONTAINER_CELL), mouseX, mouseY);
             }
+        }
+        if (shape.totalRows() > shape.visibleRows()) {
+            drawScrollHint(graphics, panel, shape.firstRow(), shape.totalRows(),
+                    shape.visibleRows());
+        }
+    }
+
+    private void drawMainInventory(GuiGraphics graphics, MainInventoryPlacement main,
+                                   int mouseX, int mouseY) {
+        PixelUi.panel(graphics, main.panel().x(), main.panel().y(),
+                main.panel().width(), main.panel().height());
+        PixelUi.headerStrip(graphics, main.panel().x() + 1, main.panel().y() + 1,
+                main.panel().width() - 2, SECTION_HEADER - 1);
+        drawSectionHeading(graphics, main.panel(), key("main_title"),
+                Component.translatable("tactical.escapefromblockov.main_used",
+                        main.used(), TacticalInventoryMenu.MAIN_INVENTORY_COUNT));
+
+        for (int index = 0; index < TacticalInventoryMenu.MAIN_INVENTORY_COUNT; index++) {
+            int column = index % MAIN_COLUMNS;
+            int row = index / MAIN_COLUMNS;
+            Rect rect = new Rect(main.gridX() + column * CELL, main.gridY() + row * CELL,
+                    CELL, CELL);
+            drawRealSlot(graphics, this.menu.getSlot(
+                    TacticalInventoryMenu.MAIN_INVENTORY_START + index), rect, mouseX, mouseY);
         }
     }
 
     private void drawHotbar(GuiGraphics graphics, InventoryLayout layout,
                             int mouseX, int mouseY) {
-        PixelUi.panel(graphics, 0, layout.hotbarY(), this.width, layout.hotbarHeight());
-        PixelUi.headerStrip(graphics, 1, layout.hotbarY() + 1, this.width - 2,
-                layout.hotbarHeight() - 2);
         Font font = Minecraft.getInstance().font;
-        graphics.drawString(font, localized("快捷栏", "QUICKBAR"), 7,
-                layout.hotbarY() + 4, PixelUi.TEXT, true);
-        PixelUi.drawTinyRight(graphics, "9/9", this.width - 7, layout.hotbarY() + 6,
-                PixelUi.ACCENT);
+        PixelUi.panel(graphics, 0, layout.hotbarY(), this.width, layout.hotbarHeight());
+        graphics.drawString(font, key("quickbar_title"), 8, layout.hotbarY() + 3,
+                PixelUi.TEXT, false);
 
         for (HotbarPlacement placement : layout.hotbar()) {
-            Rect visual = placement.visual();
-            Slot slot = menu.getSlot(placement.menuIndex());
-            int offset = (visual.width() - 16) / 2;
-            boolean hovered = inside(mouseX, mouseY, visual.x() + offset,
-                    visual.y() + offset, 16, 16);
-            PixelUi.tacticalSlot(graphics, visual.x(), visual.y(), visual.width(),
-                    visual.height(), !slot.getItem().isEmpty(), hovered);
+            Rect rect = placement.rect();
+            drawRealSlot(graphics, this.menu.getSlot(placement.menuIndex()), rect,
+                    mouseX, mouseY);
+            PixelUi.drawTiny(graphics, Integer.toString(placement.number()),
+                    rect.x() + 1, rect.y() + 1, PixelUi.TEXT_DIM);
         }
     }
 
-    private static void drawLockedCell(GuiGraphics graphics, int x, int y, int cell,
-                                       boolean backed) {
-        graphics.fill(x, y, x + cell, y + cell, PixelUi.BORDER_DARK);
-        graphics.fill(x + 1, y + 1, x + cell - 1, y + cell - 1, PixelUi.PANEL_DEEP);
-        if (backed) {
-            graphics.fill(x + cell / 2 - 2, y + cell / 2, x + cell / 2 + 2,
-                    y + cell / 2 + 1, PixelUi.BORDER);
-        } else {
-            graphics.fill(x + 4, y + cell - 5, x + cell - 4, y + cell - 4,
-                    PixelUi.BORDER_DARK);
+    private void drawRealSlot(GuiGraphics graphics, Slot slot, Rect rect,
+                              int mouseX, int mouseY) {
+        boolean hovered = rect.contains(mouseX, mouseY);
+        PixelUi.tacticalSlot(graphics, rect.x(), rect.y(), rect.width(), rect.height(),
+                !slot.getItem().isEmpty(), hovered);
+    }
+
+    private static void drawSectionHeading(GuiGraphics graphics, Rect panel,
+                                           Component title, Component meta) {
+        Font font = Minecraft.getInstance().font;
+        int y = panel.y() + 5;
+        graphics.drawString(font, title, panel.x() + 4, y, PixelUi.TEXT, false);
+        int metaX = panel.right() - 4 - font.width(meta);
+        if (metaX >= panel.x() + 6 + font.width(title)) {
+            graphics.drawString(font, meta, metaX, y, PixelUi.TEXT_DIM, false);
         }
+    }
+
+    private static void drawScrollHint(GuiGraphics graphics, Rect panel,
+                                       int firstRow, int totalRows, int visibleRows) {
+        int trackX = panel.right() - 4;
+        int trackY = panel.y() + SECTION_HEADER + 3;
+        int trackHeight = Math.max(8, panel.height() - SECTION_HEADER - 6);
+        graphics.fill(trackX, trackY, trackX + 1, trackY + trackHeight, PixelUi.BORDER_DARK);
+        int thumbHeight = Math.max(6, trackHeight * visibleRows / Math.max(1, totalRows));
+        int maxFirst = Math.max(1, totalRows - visibleRows);
+        int thumbY = trackY + (trackHeight - thumbHeight) * firstRow / maxFirst;
+        graphics.fill(trackX - 1, thumbY, trackX + 2, thumbY + thumbHeight, PixelUi.ACCENT);
+    }
+
+    private int countUsedContainer(TacticalContainerLayout.Kind kind, int capacity) {
+        int used = 0;
+        int start = this.menu.firstSlot(kind);
+        for (int cell = 0; cell < capacity; cell++) {
+            if (!this.menu.getSlot(start + cell).getItem().isEmpty()) used++;
+        }
+        return used;
+    }
+
+    private int countUsed(int start, int count) {
+        int used = 0;
+        for (int index = 0; index < count; index++) {
+            if (!this.menu.getSlot(start + index).getItem().isEmpty()) used++;
+        }
+        return used;
+    }
+
+    private static WeaponPlacement weaponPlacement(Component title, Component hint,
+                                                   int menuIndex, Rect rect) {
+        int itemX = rect.x() + 4;
+        int itemY = rect.y() + (rect.height() - 16) / 2;
+        return new WeaponPlacement(title, hint, menuIndex, rect, itemX, itemY);
+    }
+
+    private static Component containerName(TacticalContainerLayout.Kind kind) {
+        return switch (kind) {
+            case CHEST_RIG -> key("container.chest_rig");
+            case POCKETS -> key("container.pockets");
+            case BACKPACK -> key("container.backpack");
+            case SPECIAL -> key("container.special");
+        };
+    }
+
+    private static Component key(String suffix) {
+        return Component.translatable("tactical.escapefromblockov." + suffix);
+    }
+
+    @Nullable
+    private static Rect slotVisualRect(InventoryLayout layout, int menuIndex) {
+        for (EquipmentPlacement equipment : layout.equipment()) {
+            if (equipment.menuIndex() == menuIndex) return equipment.rect();
+        }
+        if (layout.primary().menuIndex() == menuIndex) return layout.primary().rect();
+        if (layout.secondary().menuIndex() == menuIndex) return layout.secondary().rect();
+
+        for (ContainerPlacement container : layout.containers()) {
+            int start = switch (container.kind()) {
+                case CHEST_RIG -> TacticalInventoryMenu.CHEST_RIG_START;
+                case POCKETS -> TacticalInventoryMenu.POCKETS_START;
+                case BACKPACK -> TacticalInventoryMenu.BACKPACK_START;
+                case SPECIAL -> TacticalInventoryMenu.SPECIAL_START;
+            };
+            if (menuIndex < start || menuIndex >= start + container.capacity()) continue;
+            int cell = menuIndex - start;
+            PanelShape shape = container.shape();
+            if (shape.columns() <= 0) return null;
+            int row = cell / shape.columns();
+            int column = cell % shape.columns();
+            if (row < shape.firstRow() || row >= shape.firstRow() + shape.visibleRows()) return null;
+            return new Rect(shape.gridX() + (column - shape.firstColumn()) * CONTAINER_CELL,
+                    shape.gridY() + (row - shape.firstRow()) * CONTAINER_CELL,
+                    CONTAINER_CELL, CONTAINER_CELL);
+        }
+
+        MainInventoryPlacement main = layout.mainInventory();
+        if (menuIndex >= TacticalInventoryMenu.MAIN_INVENTORY_START
+                && menuIndex < TacticalInventoryMenu.MAIN_INVENTORY_END) {
+            int index = menuIndex - TacticalInventoryMenu.MAIN_INVENTORY_START;
+            return new Rect(main.gridX() + (index % MAIN_COLUMNS) * CELL,
+                    main.gridY() + (index / MAIN_COLUMNS) * CELL, CELL, CELL);
+        }
+        for (HotbarPlacement hotbar : layout.hotbar()) {
+            if (hotbar.menuIndex() == menuIndex) return hotbar.rect();
+        }
+        return null;
     }
 
     private static void drawGlyph(GuiGraphics graphics, Glyph glyph, int x, int y, int color) {
         switch (glyph) {
-            case EARPIECE -> {
-                graphics.fill(x + 4, y + 5, x + 8, y + 14, color);
-                graphics.fill(x + 7, y + 3, x + 15, y + 7, color);
-                graphics.fill(x + 13, y + 6, x + 17, y + 14, color);
-            }
             case HEAD -> {
-                graphics.fill(x + 5, y + 4, x + 15, y + 7, color);
-                graphics.fill(x + 3, y + 7, x + 6, y + 15, color);
-                graphics.fill(x + 14, y + 7, x + 17, y + 15, color);
-                graphics.fill(x + 7, y + 9, x + 13, y + 15, color);
-                graphics.fill(x + 8, y + 11, x + 12, y + 14, PixelUi.PANEL_DEEP);
-            }
-            case FACE -> {
-                graphics.fill(x + 4, y + 5, x + 16, y + 15, color);
-                graphics.fill(x + 6, y + 8, x + 9, y + 10, PixelUi.PANEL_DEEP);
-                graphics.fill(x + 11, y + 8, x + 14, y + 10, PixelUi.PANEL_DEEP);
-                graphics.fill(x + 8, y + 12, x + 12, y + 13, PixelUi.PANEL_DEEP);
+                graphics.fill(x + 4, y + 3, x + 12, y + 5, color);
+                graphics.fill(x + 2, y + 5, x + 5, y + 13, color);
+                graphics.fill(x + 11, y + 5, x + 14, y + 13, color);
+                graphics.fill(x + 5, y + 8, x + 11, y + 13, color);
             }
             case ARMOR -> {
-                graphics.fill(x + 4, y + 4, x + 8, y + 17, color);
-                graphics.fill(x + 13, y + 4, x + 17, y + 17, color);
-                graphics.fill(x + 7, y + 5, x + 14, y + 17, color);
-                graphics.fill(x + 9, y + 7, x + 12, y + 14, PixelUi.PANEL_DEEP);
+                graphics.fill(x + 3, y + 2, x + 7, y + 15, color);
+                graphics.fill(x + 9, y + 2, x + 13, y + 15, color);
+                graphics.fill(x + 5, y + 4, x + 11, y + 15, color);
+                graphics.fill(x + 7, y + 6, x + 9, y + 11, PixelUi.PANEL_DEEP);
             }
-            case EYES -> {
-                graphics.fill(x + 2, y + 8, x + 9, y + 12, color);
-                graphics.fill(x + 11, y + 8, x + 18, y + 12, color);
-                graphics.fill(x + 5, y + 9, x + 7, y + 11, PixelUi.PANEL_DEEP);
-                graphics.fill(x + 13, y + 9, x + 15, y + 11, PixelUi.PANEL_DEEP);
+            case LEGS -> {
+                graphics.fill(x + 3, y + 2, x + 13, y + 6, color);
+                graphics.fill(x + 4, y + 6, x + 8, y + 15, color);
+                graphics.fill(x + 9, y + 6, x + 13, y + 15, color);
             }
-            case BELT -> {
-                graphics.fill(x + 2, y + 8, x + 18, y + 13, color);
-                graphics.fill(x + 8, y + 7, x + 13, y + 14, PixelUi.ACCENT_DARK);
-                graphics.fill(x + 10, y + 9, x + 11, y + 12, PixelUi.PANEL_DEEP);
+            case BOOTS -> {
+                graphics.fill(x + 2, y + 8, x + 7, y + 14, color);
+                graphics.fill(x + 9, y + 8, x + 14, y + 14, color);
+                graphics.fill(x + 2, y + 12, x + 9, y + 15, color);
+                graphics.fill(x + 8, y + 12, x + 15, y + 15, color);
+            }
+            case FACE_MASK -> {
+                graphics.fill(x + 3, y + 4, x + 13, y + 6, color);
+                graphics.fill(x + 2, y + 6, x + 14, y + 13, color);
+                graphics.fill(x + 4, y + 8, x + 7, y + 10, PixelUi.PANEL_DEEP);
+                graphics.fill(x + 9, y + 8, x + 12, y + 10, PixelUi.PANEL_DEEP);
+            }
+            case HEADSET -> {
+                graphics.fill(x + 3, y + 3, x + 13, y + 5, color);
+                graphics.fill(x + 2, y + 5, x + 5, y + 12, color);
+                graphics.fill(x + 11, y + 5, x + 14, y + 12, color);
+            }
+            case CHEST_RIG -> {
+                graphics.fill(x + 2, y + 4, x + 14, y + 14, color);
+                graphics.fill(x + 4, y + 2, x + 6, y + 5, color);
+                graphics.fill(x + 10, y + 2, x + 12, y + 5, color);
+                graphics.fill(x + 4, y + 7, x + 7, y + 11, PixelUi.PANEL_DEEP);
+                graphics.fill(x + 9, y + 7, x + 12, y + 11, PixelUi.PANEL_DEEP);
+            }
+            case BACKPACK -> {
+                graphics.fill(x + 4, y + 3, x + 12, y + 6, color);
+                graphics.fill(x + 3, y + 5, x + 13, y + 14, color);
+                graphics.fill(x + 5, y + 8, x + 11, y + 12, PixelUi.PANEL_DEEP);
+            }
+            case SPECIAL -> {
+                graphics.fill(x + 6, y + 2, x + 10, y + 5, color);
+                graphics.fill(x + 3, y + 5, x + 13, y + 14, color);
+                graphics.fill(x + 6, y + 7, x + 10, y + 12, PixelUi.PANEL_DEEP);
             }
             case PRIMARY -> {
-                graphics.fill(x + 2, y + 8, x + 18, y + 11, color);
-                graphics.fill(x + 13, y + 6, x + 17, y + 9, color);
-                graphics.fill(x + 4, y + 11, x + 8, y + 16, color);
-                graphics.fill(x + 7, y + 11, x + 10, y + 14, PixelUi.PANEL_DEEP);
+                graphics.fill(x + 1, y + 7, x + 14, y + 10, color);
+                graphics.fill(x + 11, y + 5, x + 15, y + 8, color);
+                graphics.fill(x + 3, y + 10, x + 6, y + 14, color);
             }
             case SECONDARY -> {
-                graphics.fill(x + 5, y + 5, x + 16, y + 8, color);
-                graphics.fill(x + 7, y + 8, x + 11, y + 15, color);
-                graphics.fill(x + 10, y + 11, x + 13, y + 16, color);
-            }
-            case HOLSTER -> {
-                graphics.fill(x + 5, y + 3, x + 15, y + 7, color);
-                graphics.fill(x + 7, y + 6, x + 13, y + 16, color);
-                graphics.fill(x + 8, y + 16, x + 15, y + 18, color);
-            }
-            case SHEATH -> {
-                graphics.fill(x + 5, y + 3, x + 8, y + 13, color);
-                graphics.fill(x + 6, y + 12, x + 12, y + 16, color);
-                graphics.fill(x + 4, y + 15, x + 7, y + 18, PixelUi.ACCENT_DARK);
+                graphics.fill(x + 4, y + 4, x + 13, y + 7, color);
+                graphics.fill(x + 6, y + 7, x + 10, y + 14, color);
             }
         }
     }
@@ -588,24 +854,6 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
         graphics.fill(right - 1, bottom - size, right, bottom, color);
     }
 
-    private String containerTitle(TacticalContainerLayout.Kind kind) {
-        return switch (kind) {
-            case CHEST_RIG -> localized("胸挂", "CHEST RIG");
-            case POCKETS -> localized("口袋", "POCKETS");
-            case BACKPACK -> localized("背包", "BACKPACK");
-            case SPECIAL -> localized("特殊装备", "SPECIAL");
-        };
-    }
-
-    private static String localized(String zh, String en) {
-        String language = Minecraft.getInstance().options.languageCode;
-        return language != null && language.toLowerCase().startsWith("zh") ? zh : en;
-    }
-
-    private static boolean inside(int mouseX, int mouseY, Rect rect) {
-        return inside(mouseX, mouseY, rect.x(), rect.y(), rect.width(), rect.height());
-    }
-
     private static boolean inside(int mouseX, int mouseY, int x, int y, int width, int height) {
         return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
     }
@@ -613,16 +861,16 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
     @Override
     public boolean isInHealthPanel(double mouseX, double mouseY) {
         InventoryLayout layout = this.activeLayout;
-        return layout != null && layout.healthRegion().contains(mouseX, mouseY);
+        return layout != null && layout.character().contains(mouseX, mouseY);
     }
 
     @Override
     @Nullable
     public BodyPart healthPartAt(double mouseX, double mouseY) {
         InventoryLayout layout = this.activeLayout;
-        if (layout == null || !layout.healthRegion().contains(mouseX, mouseY)) return null;
+        if (layout == null || !layout.character().contains(mouseX, mouseY)) return null;
         for (BodyPart part : BodyPart.all()) {
-            if (bodyPartBounds(layout.healthRegion(), part).contains(mouseX, mouseY)) return part;
+            if (bodyPartBounds(layout.character(), part).contains(mouseX, mouseY)) return part;
         }
         return null;
     }
@@ -632,7 +880,7 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
                                     @Nullable BodyPart hovered, Component hint) {
         InventoryLayout layout = this.activeLayout;
         if (layout == null) return;
-        Rect region = layout.healthRegion();
+        Rect region = layout.character();
         for (BodyPart part : BodyPart.all()) {
             Rect bounds = bodyPartBounds(region, part);
             boolean valid = targets.contains(part);
@@ -642,15 +890,14 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
             if (valid || hovered == part) {
                 int color = !valid ? PixelUi.DANGER
                         : hovered == part ? PixelUi.TEXT : PixelUi.INFO;
-                graphics.renderOutline(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
-                        color);
+                graphics.renderOutline(bounds.x(), bounds.y(), bounds.width(), bounds.height(), color);
             }
         }
 
-        int hintY = region.bottom() - 12;
-        graphics.fill(region.x() + 4, hintY, region.right() - 4, region.bottom() - 1,
+        int hintY = region.bottom() - 13;
+        graphics.fill(region.x() + 3, hintY, region.right() - 3, region.bottom() - 1,
                 0xD0060B0F);
-        graphics.fill(region.x() + 4, hintY, region.right() - 4, hintY + 1,
+        graphics.fill(region.x() + 3, hintY, region.right() - 3, hintY + 1,
                 targets.isEmpty() ? PixelUi.DANGER : PixelUi.INFO);
         Font font = Minecraft.getInstance().font;
         var lines = font.split(hint, Math.max(20, region.width() - 12));
@@ -683,44 +930,47 @@ public final class TacticalInventoryScreen extends InventoryScreen implements In
     }
 
     private enum Glyph {
-        EARPIECE, HEAD, FACE, ARMOR, EYES, BELT, PRIMARY, SECONDARY, HOLSTER, SHEATH
+        HEAD, FACE_MASK, HEADSET, ARMOR, LEGS, BOOTS, CHEST_RIG, BACKPACK, SPECIAL, PRIMARY, SECONDARY
     }
 
-    private record EquipmentSpec(String zh, String en, int menuIndex, Glyph glyph) {}
+    private record EquipmentSpec(Component label, int menuIndex, Glyph glyph) {}
 
-    private record EquipmentPlacement(EquipmentSpec spec, Rect visual, int order) {}
+    private record EquipmentGroup(Component title, EquipmentSpec[] specs) {}
 
-    private record TabSpec(String zh, String en) {}
+    private record EquipmentPlacement(Component label, int menuIndex, Glyph glyph,
+                                      Rect rect) {}
 
-    private record PanelShape(Rect panel, int gridX, int gridY, int columns, int rows) {}
+    private record WeaponPlacement(Component title, Component emptyHint, int menuIndex,
+                                   Rect rect, int itemX, int itemY) {}
 
-    private record ContainerPlacement(TacticalContainerLayout.Kind kind,
-                                      TacticalContainerLayout.Layout layout,
-                                      PanelShape shape, int firstSlot, int usable) {
-        @Nullable
-        Rect cellAt(int mouseX, int mouseY) {
-            int visible = shape.columns() * shape.rows();
-            for (int index = 0; index < visible; index++) {
-                int column = index % shape.columns();
-                int row = index / shape.columns();
-                int x = shape.gridX() + column * CONTAINER_CELL;
-                int y = shape.gridY() + row * CONTAINER_CELL;
-                if (inside(mouseX, mouseY, x + 1, y + 1, 16, 16)) {
-                    return new Rect(x + 1, y + 1, 16, 16);
-                }
-            }
-            return null;
+    private record PanelShape(Rect panel, int gridX, int gridY, int columns,
+                              int totalRows, int visibleRows, int firstRow) {
+        int firstColumn() {
+            return 0;
         }
     }
 
-    private record HotbarPlacement(Rect visual, int menuIndex, int order) {}
+    private record ContainerPlacement(TacticalContainerLayout.Kind kind, Component title, Component meta,
+                                      int capacity, int used, PanelShape shape) {}
 
-    private record InventoryLayout(int navHeight, int hotbarY, int hotbarHeight,
-                                   Rect equipmentSurface, Rect character, Rect healthRegion,
-                                   int characterScale,
+    private record MainInventoryPlacement(Rect panel, int gridX, int gridY, int used) {}
+
+    private record HotbarPlacement(int menuIndex, Rect rect, int number) {}
+
+    private record InventoryLayout(int headerHeight, int hotbarY, int hotbarHeight,
+                                   Rect equipmentSurface, Rect character, int characterScale,
                                    List<EquipmentPlacement> equipment,
+                                   WeaponPlacement primary, WeaponPlacement secondary,
                                    List<ContainerPlacement> containers,
-                                   List<HotbarPlacement> hotbar) {}
+                                   MainInventoryPlacement mainInventory,
+                                   List<HotbarPlacement> hotbar) {
+        @Nullable
+        WeaponPlacement weapon(int menuIndex) {
+            if (primary.menuIndex() == menuIndex) return primary;
+            if (secondary.menuIndex() == menuIndex) return secondary;
+            return null;
+        }
+    }
 
     private record Rect(int x, int y, int width, int height) {
         int right() {

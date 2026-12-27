@@ -159,6 +159,7 @@ public final class HealthHudLayer {
     }
 
     public static void renderInventoryPanel(GuiGraphics graphics, AbstractContainerScreen<?> screen) {
+        if (screen instanceof InventoryHealthPanel) return;
         Panel panel = panel(screen);
         if (panel == null) return;
         Minecraft mc = Minecraft.getInstance();
@@ -195,6 +196,9 @@ public final class HealthHudLayer {
 
     /** 拿着药品时，提示条、轮廓间隙和状态行也要拦下原版的界外丢弃。 */
     public static boolean inInventoryPanel(AbstractContainerScreen<?> screen, double mouseX, double mouseY) {
+        if (screen instanceof InventoryHealthPanel panel) {
+            return panel.isInHealthPanel(mouseX, mouseY);
+        }
         Panel panel = panel(screen);
         if (panel == null) return false;
         double x = (mouseX - panel.x()) / panel.scale();
@@ -206,6 +210,9 @@ public final class HealthHudLayer {
     }
 
     public static BodyPart partAt(AbstractContainerScreen<?> screen, double mouseX, double mouseY) {
+        if (screen instanceof InventoryHealthPanel panel) {
+            return panel.healthPartAt(mouseX, mouseY);
+        }
         Panel panel = panel(screen);
         if (panel == null) return null;
         int x = (int) Math.floor((mouseX - panel.x()) / panel.scale());
@@ -219,6 +226,10 @@ public final class HealthHudLayer {
 
     public static void renderTargets(GuiGraphics graphics, AbstractContainerScreen<?> screen,
                                      Set<BodyPart> targets, BodyPart hovered, Component hint) {
+        if (screen instanceof InventoryHealthPanel panel) {
+            panel.renderHealthTargets(graphics, targets, hovered, hint);
+            return;
+        }
         Panel panel = panel(screen);
         if (panel == null) return;
         panel.push(graphics, screen);

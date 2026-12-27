@@ -60,6 +60,15 @@ config="${mod_id}.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
+# Optional Timeless and Classics Zero bridge. Detection is also performed at runtime, so this
+# declaration only documents the soft dependency and never blocks loading without the mod.
+[[dependencies.${mod_id}]]
+    modId="tacz"
+    type="optional"
+    versionRange="[0,)"
+    ordering="NONE"
+    side="BOTH"
+
 # The [[accessTransformers]] block allows you to declare where your AT file is.
 # If this block is omitted, a fallback attempt will be made to load an AT from META-INF/accesstransformer.cfg
 #[[accessTransformers]]

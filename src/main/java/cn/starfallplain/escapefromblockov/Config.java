@@ -109,5 +109,27 @@ public class Config {
             .comment("Minimum ticks between intermediate stamina syncs. 20 ticks = 1 second.")
             .defineInRange("stamina.syncIntervalTicks", 4, 1, 100);
 
+    // ---------------------------------------------------------------- 战利品箱
+
+    public static final ModConfigSpec.IntValue LOOT_CRATE_MIN_ITEMS = BUILDER
+            .comment("Minimum number of items a loot crate generates on its first search.")
+            .defineInRange("loot.crateMinItems", 1, 0, 27);
+
+    public static final ModConfigSpec.IntValue LOOT_CRATE_MAX_ITEMS = BUILDER
+            .comment("Maximum number of items a loot crate generates on its first search.")
+            .defineInRange("loot.crateMaxItems", 5, 1, 27);
+
+    public static final ModConfigSpec.IntValue LOOT_COMMON_WEIGHT = BUILDER
+            .comment("Relative weight of the common loot tier.")
+            .defineInRange("loot.commonWeight", 60, 0, 10000);
+
+    public static final ModConfigSpec.IntValue LOOT_UNCOMMON_WEIGHT = BUILDER
+            .comment("Relative weight of the uncommon loot tier.")
+            .defineInRange("loot.uncommonWeight", 30, 0, 10000);
+
+    public static final ModConfigSpec.IntValue LOOT_RARE_WEIGHT = BUILDER
+            .comment("Relative weight of the rare loot tier.")
+            .defineInRange("loot.rareWeight", 10, 0, 10000);
+
     static final ModConfigSpec SPEC = BUILDER.build();
 }

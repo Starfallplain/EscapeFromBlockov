@@ -2,9 +2,11 @@
 
 欢迎给 EscapeFromBlockov 做模型、像素贴图、物品栏图标或使用动画。可以只接其中一项。你用 Blockbench 完成作品，把可编辑工程和预览交给项目成员即可。我们负责导出、接入模组和游戏内验收。
 
+第一次用 GitHub、还没装 Blockbench 插件？先看 [美术 GitHub 零基础协作指南](CONTRIBUTING_ART_GITHUB.md)：从注册、Fork、建分支、安装 EFB 插件到发起 PR 都有逐步说明；只想先交作品，也可以直接打包发给项目成员。
+
 ## 第一次做，先改一个夹板
 
-1. 从项目对应分支下载 ZIP，或请项目成员发你要用的工程和贴图。安装桌面版 Blockbench，在插件管理器里搜索并安装 **GeckoLib** 的模型与动画插件。列表中可能显示为 **GeckoLib Models & Animations** 或 **GeckoLib Animation Utils**。[下载 Blockbench](https://www.blockbench.net/downloads) · [插件安装说明](https://wiki.geckolib.com/docs/geckolib5_6/setup/blockbench/the-plugin/) · [旧版插件说明](https://github.com/bernie-g/geckolib/wiki/Making-Your-Models-%28Blockbench%29)
+1. 从项目对应分支下载 ZIP，或请项目成员发你要用的工程和贴图。安装桌面版 Blockbench，在插件管理器里搜索并安装 **GeckoLib** 的模型与动画插件。列表中可能显示为 **GeckoLib Models & Animations** 或 **GeckoLib Animation Utils**。项目还自带 EFB 动画插件（手部预览、动画检查和导出），安装方法见 [美术 GitHub 零基础协作指南](CONTRIBUTING_ART_GITHUB.md)。[下载 Blockbench](https://www.blockbench.net/downloads) · [插件安装说明](https://wiki.geckolib.com/docs/geckolib5_6/setup/blockbench/the-plugin/) · [旧版插件说明](https://github.com/bernie-g/geckolib/wiki/Making-Your-Models-%28Blockbench%29)
 2. 打开夹板工程，先「另存为」一份副本。切到动画模式播放 `use`，在 Outliner（右侧层级列表）找到 `clasp` 扣件组。试着调整扣件松开、就位、合拢的三个姿势，重点看枢轴是否落在扣件的铰接处。[夹板样例工程](models/medical/splint.bbmodel)
 3. 从正面和斜侧面各播一遍。截一段短视频，或截「松开、就位、合拢」三张图，把作品和一句改动说明发给项目成员。做到这里就可以开始反馈。这个样例适合练手，接正式任务时可以只改一个动作或一张贴图。
 
@@ -32,7 +34,7 @@
 | 预览 | 模型给正面和斜侧面截图。动画给一段短视频、GIF 或几张关键帧截图，带上关键动作的时间。 |
 | 简短说明 | 物品名或 ID、改动内容、影响的共用骨架或关键帧，以及想让项目成员在游戏里重点看的地方。 |
 
-例如「夹板 `splint`。保留了 `clasp` 骨骼名，调整了扣件枢轴。约 0.45 秒打开，约 1.3 秒合拢。请看合拢时手有没有挡住扣件。」可以直接把文件打包发给项目成员。熟悉 Git 的话，也可以用 PR 提交同一套文件。
+例如「夹板 `splint`。保留了 `clasp` 骨骼名，调整了扣件枢轴。约 0.45 秒打开，约 1.3 秒合拢。请看合拢时手有没有挡住扣件。」可以直接把文件打包发给项目成员；想自己通过 GitHub 提交，按 [美术 GitHub 零基础协作指南](CONTRIBUTING_ART_GITHUB.md) 走一遍 Fork → 分支 → PR 即可。
 
 ## 仓库文件对应关系
 

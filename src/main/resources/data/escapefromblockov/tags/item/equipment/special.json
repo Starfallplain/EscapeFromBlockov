@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:spyglass",
+    "minecraft:compass",
+    "minecraft:recovery_compass"
+  ]
+}
