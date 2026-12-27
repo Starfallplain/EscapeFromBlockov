@@ -11,9 +11,25 @@
 1. Blockbench 需要是 5.x（本项目在 5.2.4 上验证），并已加载 **GeckoLib** 插件（能打开 `GeckoLib Animated Model` 格式、`models/medical/*.bbmodel`）。
 2. 在 Blockbench 菜单 **文件 → 插件 → 从文件加载插件** 选择 `tools/blockbench-efb/efb_geckolib_workflow.js`。
    - 文件名必须保持 `efb_geckolib_workflow.js`（插件 ID 与文件名一致）。
-   - 也可以把该文件复制到 `%APPDATA%\Blockbench\plugins\efb_geckolib_workflow.js` 后重启 Blockbench。
+   - Blockbench 桌面版只从插件列表里记录的「从文件加载插件」原路径读取，复制到 `plugins` 目录不会被加载。如果之后把插件文件移动到别的目录，需要在插件列表卸载旧插件后，再从新路径重新加载。
 3. 打开一个医疗模型（如 `models/medical/injector.bbmodel`），切到 **动画模式**，右侧栏会出现 **EFB 动画** 面板。
    - 如果右侧栏被 MCP、大纲、骨骼等面板挤占，可折叠/关闭它们，或拖动右侧栏边缘加宽；面板内容可上下滚动。
+
+## 更新插件 / 确认版本
+
+面板最上方固定显示当前加载的版本（当前 **v1.1.0**）和「已加载：&lt;插件文件路径&gt;」，旁边有「检查更新」按钮：
+
+- 有新版本时显示「发现新版本 vX」和「下载并更新（需重启 Blockbench）」按钮；自动更新会直接覆盖「已加载」路径对应的插件文件，更新完成后必须**完全退出并重新打开 Blockbench** 才会生效。
+- 已是最新版时显示「已是最新版 v1.1.0」；检查失败时提示检查网络，或按下面的步骤手动更新。
+
+手工更新：
+
+1. 把仓库副本同步到最新 `main`（GitHub Desktop：切到 `main` → 点 `Fetch origin`，出现 `Pull origin` 就点它）。
+2. 在 Blockbench 插件列表里卸载旧版 EFB 插件（EFB GeckoLib 工作流）。
+3. 完全退出 Blockbench。
+4. 重新打开 Blockbench，从最新副本的 `tools/blockbench-efb/efb_geckolib_workflow.js` 重新加载插件，然后打开 **EFB 动画** 面板确认顶部显示 **v1.1.0**。
+
+如果更新后仍看到旧界面或旧提示（例如「不在 Java 手部动作表里…不可用」），说明加载的还是旧文件：看面板顶部「已加载：」显示的路径，确认它不是旧 ZIP、旧分支或废弃副本里的 `efb_geckolib_workflow.js`。
 
 ## 美术最短操作流程（全在 Blockbench 内）
 
@@ -26,6 +42,12 @@
 全程不需要手动改 Java 表或脚本；注册 `MedicalCatalog` 时把面板里的「Java 侧动作 ID」抄给程序即可。
 
 ## 功能
+
+### 版本栏与新手引导
+
+- 面板最上方始终显示插件版本、实际加载路径和「检查更新」按钮（详见上文「更新插件 / 确认版本」）。
+- 打开 GeckoLib 项目时，版本栏下方有可折叠的「新手 3 步（点开）」：确认模型 ID 与项目根目录 → 选择（或借用）医疗动作族 → 转为自定义关键帧并在最下方「同步到项目」导出。
+- 工程还是 Blockbench 默认名 `geckolib entity` 时，「项目关联」顶部会显示警告；请先 **文件 → 另存为** 到 `models/medical/<模型名>.bbmodel`，或直接填写模型 ID。
 
 ### 0. 项目关联（面板顶部卡片）
 

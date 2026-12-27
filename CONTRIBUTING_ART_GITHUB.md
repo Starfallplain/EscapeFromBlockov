@@ -86,14 +86,22 @@ Fork（复制到自己账号）
 2. 选中上面的 `efb_geckolib_workflow.js`。
    - 要选这个 `.js` 文件本身，不要选 `src` 文件夹、`build.mjs` 或别的东西。
    - **不要改文件名**：插件 ID 和文件名必须一致。
-3. 如果提示加载成功，继续下一步。如果 Blockbench 重启后插件不在了，再用同样方法加载一次。（Windows 也可以把该文件复制到 `%APPDATA%\Blockbench\plugins\` 后重启 Blockbench。）
+3. 如果提示加载成功，继续下一步。如果 Blockbench 重启后插件不在了，再用同样方法加载一次。
+   - Blockbench 桌面版只从插件列表里记录的「从文件加载插件」原路径读取，把文件复制到 `plugins` 目录不会被加载。如果之后把插件文件移动到别的目录，需要在插件列表卸载旧插件后，再从新路径重新加载。
 4. 验证：
    - 打开 `models/medical/splint.bbmodel`；
    - 把模式切到 `动画 / Animate`；
    - 右侧栏应该出现 **EFB 动画** 面板。
    - 看不到面板：先折叠或关掉右侧其它面板（Outliner、Bones、MCP 等），或把右侧栏拖宽；面板内容可以上下滚动。还看不到就重启 Blockbench，确认 GeckoLib 和 EFB 两个插件都在插件列表里并启用。
 
-> 如果以后项目更新了 EFB 插件：先同步副本，在插件列表里移除/卸载旧版 EFB 插件，再从 `tools/blockbench-efb/efb_geckolib_workflow.js` 重新加载；不要自己修改这个生成的 `.js`。
+> 如果以后项目更新了 EFB 插件，不要自己修改这个生成的 `.js`，按下面 4 步更新：
+>
+> 1. 先按 1.4 把副本同步到最新 `main`。
+> 2. 在 Blockbench 插件列表里卸载旧版 EFB 插件（EFB GeckoLib 工作流）。
+> 3. 完全退出 Blockbench。
+> 4. 重新打开 Blockbench，从最新副本的 `tools/blockbench-efb/efb_geckolib_workflow.js` 重新加载，再打开 **EFB 动画** 面板确认顶部显示 **v1.1.0**。
+>
+> 如果仍显示旧界面或旧提示（例如「不在 Java 手部动作表里…不可用」），说明加载的还是旧文件，检查面板顶部「已加载：」的路径是否指向旧 ZIP / 旧分支里的 `efb_geckolib_workflow.js`。
 
 ### 2.3 一分钟上手 EFB 面板
 

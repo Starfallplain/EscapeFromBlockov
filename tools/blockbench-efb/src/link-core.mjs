@@ -168,3 +168,30 @@ export function buildLinkSummary(input, families) {
 		animPath: root ? (normalizeFilePath(i.animPathRaw) ? resolveExportPath(i.animPathRaw, root) : (i.animDerived || '')) : (normalizeFilePath(i.animPathRaw) ? resolveExportPath(i.animPathRaw, root) : ''),
 	};
 }
+
+// Extract the plugin version from built plugin source (single or double quotes).
+export function parsePluginVersion(text) {
+	const m = String(text == null ? '' : text).match(/\bconst\s+VERSION\s*=\s*(['"])([^'"\r\n]+)\1/);
+	return m ? m[2].trim() : '';
+}
+
+// Compare dotted numeric versions (1.10.0 > 1.9.0): 1 / -1, or 0 when equal
+// or unparseable.
+export function compareVersions(a, b) {
+	const parse = (v) => {
+		const s = String(v == null ? '' : v).trim();
+		if (!s) return null;
+		const parts = s.split('.');
+		if (parts.some(p => !/^\d+$/.test(p))) return null;
+		return parts.map(Number);
+	};
+	const pa = parse(a), pb = parse(b);
+	if (!pa || !pb) return 0;
+	const n = Math.max(pa.length, pb.length);
+	for (let i = 0; i < n; i++) {
+		const x = pa[i] || 0, y = pb[i] || 0;
+		if (x > y) return 1;
+		if (x < y) return -1;
+	}
+	return 0;
+}

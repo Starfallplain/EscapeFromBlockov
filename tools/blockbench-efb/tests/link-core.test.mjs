@@ -5,6 +5,7 @@ import {
 	normalizeText, normalizeRootPath, normalizeFilePath, isAbsolutePath, resolveExportPath,
 	safeFileName, effectiveModelId, deriveJavaActionId, normalizeLinkData,
 	collectLinkIssues, buildExportChecks, buildLinkSummary,
+	parsePluginVersion, compareVersions,
 } from '../src/link-core.mjs';
 
 const FAMILIES = {
@@ -115,4 +116,21 @@ assert.equal(genericSummary.familyLabel, '');
 assert.equal(genericSummary.javaActionIdSource, 'missing');
 
 assert.equal(normalizeText(null), '');
+
+// 7. Plugin version parsing and numeric comparison for update checks.
+assert.equal(parsePluginVersion("const VERSION = '1.1.0';"), '1.1.0', 'single quotes');
+assert.equal(parsePluginVersion('const VERSION = "1.1.0";'), '1.1.0', 'double quotes');
+assert.equal(parsePluginVersion('/* no version declaration here */'), '', 'missing declaration returns empty');
+assert.equal(parsePluginVersion('const VERSION_NAME = \'1.0.0\';'), '', 'other names do not match');
+assert.equal(parsePluginVersion(''), '');
+assert.equal(parsePluginVersion(null), '');
+assert.equal(compareVersions('1.10.0', '1.9.0'), 1, 'numeric segment comparison');
+assert.equal(compareVersions('1.9.0', '1.10.0'), -1);
+assert.equal(compareVersions('1.1.0', '1.1.0'), 0, 'equal versions');
+assert.equal(compareVersions('1.1', '1.1.0'), 0, 'missing trailing segment treated as zero');
+assert.equal(compareVersions('1.1.1', '1.1'), 1);
+assert.equal(compareVersions('abc', '1.0.0'), 0, 'invalid input');
+assert.equal(compareVersions('1.x.0', '1.0.0'), 0, 'non-numeric segment');
+assert.equal(compareVersions('', '1.0.0'), 0);
+assert.equal(compareVersions(null, undefined), 0);
 console.log('link-core tests passed');
