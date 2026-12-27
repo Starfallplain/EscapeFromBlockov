@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.health.client;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
 import cn.starfallplain.escapefromblockov.stamina.StaminaApi;
+import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
@@ -46,7 +47,8 @@ public final class HealthClientGameEvents {
     @SubscribeEvent
     public static void onContainerScreenRender(ContainerScreenEvent.Render.Foreground event) {
         AbstractContainerScreen<?> screen = event.getContainerScreen();
-        if (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) {
+        if ((screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)
+                && ClientUiContext.isGameplaySession(Minecraft.getInstance())) {
             HealthHudLayer.renderInventoryPanel(event.getGuiGraphics(), screen);
         }
     }

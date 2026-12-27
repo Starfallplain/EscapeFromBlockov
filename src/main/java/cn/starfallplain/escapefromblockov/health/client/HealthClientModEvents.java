@@ -1,6 +1,10 @@
 package cn.starfallplain.escapefromblockov.health.client;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
+import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.LayeredDraw;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -33,12 +37,30 @@ public final class HealthClientModEvents {
 
     @SubscribeEvent
     public static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
-        event.registerAboveAll(HEALTH_HUD_LAYER, HealthHudLayer::render);
-        event.registerAboveAll(STAMINA_HUD_LAYER, StaminaHudLayer::render);
+        event.registerAboveAll(HEALTH_HUD_LAYER, HealthClientModEvents::renderHealthHud);
+        event.registerAboveAll(STAMINA_HUD_LAYER, HealthClientModEvents::renderStaminaHud);
         // 创口流血屏幕特效放在健康 HUD 下方
-        event.registerBelow(HEALTH_HUD_LAYER, WOUND_OVERLAY_LAYER, WoundOverlayLayer::render);
+        event.registerBelow(HEALTH_HUD_LAYER, WOUND_OVERLAY_LAYER, HealthClientModEvents::renderWoundOverlay);
         // 用空图层替换原版生命值、饥饿值图层，彻底隐藏原版血条和饥饿条
         event.replaceLayer(VanillaGuiLayers.PLAYER_HEALTH, EMPTY_LAYER);
         event.replaceLayer(VanillaGuiLayers.FOOD_LEVEL, EMPTY_LAYER);
+    }
+
+    private static void renderHealthHud(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        if (ClientUiContext.canRenderGameplayHud(Minecraft.getInstance())) {
+            HealthHudLayer.render(graphics, deltaTracker);
+        }
+    }
+
+    private static void renderStaminaHud(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        if (ClientUiContext.canRenderGameplayHud(Minecraft.getInstance())) {
+            StaminaHudLayer.render(graphics, deltaTracker);
+        }
+    }
+
+    private static void renderWoundOverlay(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        if (ClientUiContext.canRenderGameplayHud(Minecraft.getInstance())) {
+            WoundOverlayLayer.render(graphics, deltaTracker);
+        }
     }
 }
