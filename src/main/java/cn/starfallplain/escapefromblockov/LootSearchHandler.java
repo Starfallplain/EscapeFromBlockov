@@ -8,6 +8,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import cn.starfallplain.escapefromblockov.ModPayload.SearchStatusPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -23,6 +26,10 @@ public class LootSearchHandler implements SearchStatusQuery {
     public static void startSearch(Player player, BlockPos pos) {
         UUID uuid = player.getUUID();
         if (SEARCHING.containsKey(uuid)) return;
+        if (player instanceof ServerPlayer sp) {
+            PacketDistributor.sendToPlayer(sp,
+                    new SearchStatusPayload(true, TOTAL_TICKS, TOTAL_TICKS, pos.immutable()));
+        }
 
         if (player.level().getBlockEntity(pos) instanceof LootCrateBlockEntity crate && !crate.isSearched()) {
             LootPool.fillHardware(crate.inventory, player.getRandom(), player.level());
@@ -45,6 +52,10 @@ public class LootSearchHandler implements SearchStatusQuery {
         int left = state.ticksLeft() - 1;
         if (left <= 0) {
             SEARCHING.remove(uuid);
+            if (player instanceof ServerPlayer sp) {
+                PacketDistributor.sendToPlayer(sp,
+                        new SearchStatusPayload(false, -1, TOTAL_TICKS, state.pos()));
+            }
 
             BlockEntity be = player.level().getBlockEntity(state.pos());
             if (be instanceof LootCrateBlockEntity crate) {
@@ -58,6 +69,12 @@ public class LootSearchHandler implements SearchStatusQuery {
                 }
                 crate.clearInventory();
 
+                if (player instanceof ServerPlayer sp) {
+                    net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(
+                            new cn.starfallplain.escapefromblockov.ModLootInterfaces.LootSearchCompleteEvent(
+                                    sp, state.pos(), crate));
+                }
+
                 if (gotAny) {
                     player.displayClientMessage(Component.literal("搜索完成"), false);
                 } else {
@@ -68,16 +85,27 @@ public class LootSearchHandler implements SearchStatusQuery {
             }
         } else {
             SEARCHING.put(uuid, new SearchState(state.pos(), left));
+
+            if (left % 10 == 0 && player instanceof ServerPlayer sp) {
+                PacketDistributor.sendToPlayer(sp,
+                        new SearchStatusPayload(true, left, TOTAL_TICKS, state.pos()));
+            }
         }
     }
 
     @Override
     public boolean isSearching(Player player) {
+        if (player.level().isClientSide()) {
+            return cn.starfallplain.escapefromblockov.ModPayload.ClientSearchState.searching;
+        }
         return SEARCHING.containsKey(player.getUUID());
     }
 
     @Override
     public int getTicksLeft(Player player) {
+        if (player.level().isClientSide()) {
+            return cn.starfallplain.escapefromblockov.ModPayload.ClientSearchState.ticksLeft;
+        }
         SearchState state = SEARCHING.get(player.getUUID());
         return state == null ? -1 : state.ticksLeft();
     }

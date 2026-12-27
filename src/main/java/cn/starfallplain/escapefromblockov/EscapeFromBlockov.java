@@ -10,6 +10,9 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import org.slf4j.Logger;
+import cn.starfallplain.escapefromblockov.ModPayload.ClientSearchState;
+import cn.starfallplain.escapefromblockov.ModPayload.SearchStatusPayload;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 @Mod(EscapeFromBlockov.MODID)
 public class EscapeFromBlockov {
@@ -32,11 +35,31 @@ public class EscapeFromBlockov {
         //搜索战利品test
         ModBlockEntities.register(modEventBus);
 
+        modEventBus.addListener(this::registerPayloads);
 
         // 保留原本的配置文件注册，免得 Config 类报错
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
-        //接口实例
 
+
+    }
+    private void registerPayloads(RegisterPayloadHandlersEvent event) {
+        event.registrar("1").playToClient(
+                SearchStatusPayload.TYPE,
+                SearchStatusPayload.STREAM_CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    cn.starfallplain.escapefromblockov.EscapeFromBlockov.LOGGER.info(
+                        "[Payload] received searching={} ticksLeft={} pos={}",
+                        payload.searching(), payload.ticksLeft(), payload.pos());
+                    if (payload.searching()) {
+                        if (!ClientSearchState.searching) {
+                            ClientSearchState.start(payload.totalTicks(), payload.pos());
+                        }
+                        ClientSearchState.update(payload.ticksLeft());
+                    } else {
+                        ClientSearchState.stop();
+                    }
+                })
+        );
     }
 }
 
