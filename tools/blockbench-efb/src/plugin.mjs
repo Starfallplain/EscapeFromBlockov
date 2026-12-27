@@ -6,7 +6,7 @@
  * project sync helpers all live in one installable plugin file.
  */
 const PLUGIN_ID = 'efb_geckolib_workflow';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const MODID = 'escapefromblockov';
 const ASSET_REL = 'src/main/resources/assets/' + MODID;
 const STORE_KEY = 'efb_hand_action';
@@ -280,6 +280,7 @@ function evalPoseAt(keys, t) {
 const ui = {
 	lastProjectKey: '',
 	selectedKeyT: null,
+	dragMode: 'translate',
 	exportStatus: null,
 	overlayErrorAt: 0,
 	update: { status: 'idle', remoteVersion: '', content: '', error: '' },
@@ -301,6 +302,7 @@ const ov = {
 	cloneSig: '',
 	cameraSaved: null,
 	cameraSnapped: false,
+	drag: { active: false },
 };
 
 const CAM_SCALE = 64;
@@ -575,6 +577,7 @@ function emptySnapshot() {
 	return {
 		gecko: false,
 		projectKey: '',
+		dragMode: 'translate',
 		checks: [],
 		checkSummary: { level: 'none', text: '' },
 		version: VERSION,
@@ -668,6 +671,7 @@ function getSnapshot() {
 		view: d.view,
 		inAnimate: !!(typeof Modes !== 'undefined' && Modes.selected && Modes.selected.id === 'animate'),
 		mode: d.mode,
+		dragMode: ui.dragMode === 'rotate' ? 'rotate' : 'translate',
 		keyCount: keys.length,
 		keys: keys.map(k => ({ t: k.t, time: k.t * len, selected: k === selKey })),
 		selectedKey: selKey ? buildSelectedKeySnapshot(selKey, len) : null,
@@ -1503,6 +1507,345 @@ function editSelectedEuler(armKey, axis, raw) {
 }
 
 // ---------------------------------------------------------------------------
+// In-preview hand dragging
+// ---------------------------------------------------------------------------
+
+function emptyHandDragState() {
+	return {
+		active: false,
+		pointerId: null,
+		arm: null,
+		key: null,
+		mode: 'translate',
+		startX: 0,
+		startY: 0,
+		startP: null,
+		startQ: null,
+		worldFromLocal: null,
+		localFromWorld: null,
+		localRot: null,
+		localRotInv: null,
+		right: null,
+		up: null,
+		back: null,
+		wpp: 0,
+		controls: null,
+		controlsWasEnabled: null,
+		cursorOwned: false,
+		cursorSaved: '',
+	};
+}
+
+function getPreviewCanvas() {
+	if (typeof main_preview === 'undefined' || !main_preview) return null;
+	return main_preview.canvas || null;
+}
+
+function getHandDragContext() {
+	if (typeof Modes === 'undefined' || !Modes || !Modes.selected || Modes.selected.id !== 'animate') return null;
+	const ctx = getContext();
+	if (!ctx || ctx.data.mode !== 'custom' || !ctx.data.showHands) return null;
+	const key = getSelectedKey(ctx);
+	if (!key) return null;
+	if (!ov.root || !ov.root.visible || !ov.op || !ov.sup) return null;
+	return { ctx, key };
+}
+
+function setCanvasDragCursor(cursor) {
+	const canvas = getPreviewCanvas();
+	if (!canvas) return;
+	const drag = ov.drag;
+	if (cursor) {
+		if (!drag.cursorOwned) {
+			drag.cursorSaved = canvas.style.cursor || '';
+			drag.cursorOwned = true;
+		}
+		if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+		return;
+	}
+	if (!drag.cursorOwned) return;
+	if (canvas.style.cursor === 'grab' || canvas.style.cursor === 'grabbing') canvas.style.cursor = drag.cursorSaved || '';
+	drag.cursorOwned = false;
+	drag.cursorSaved = '';
+}
+
+function pickDraggableHand(event) {
+	const valid = getHandDragContext();
+	if (!valid) return null;
+	if (typeof Canvas === 'undefined' || !Canvas || !Canvas.scene || typeof THREE === 'undefined') return null;
+	if (typeof main_preview === 'undefined' || !main_preview || !main_preview.canvas || !main_preview.camera) return null;
+	const canvas = main_preview.canvas;
+	const rect = canvas.getBoundingClientRect();
+	if (!(rect.width > 0) || !(rect.height > 0)) return null;
+	const data = valid.ctx.data;
+	const meshes = [];
+	for (const armKey of ['op', 'sup']) {
+		const allowed = armKey === 'op' ? data.showOperating : data.showSupporting;
+		const arm = ov[armKey];
+		if (!allowed || !arm || !arm.group || !arm.group.visible) continue;
+		for (const mesh of [arm.base, arm.sleeveMesh]) {
+			if (mesh && mesh.visible && mesh.parent === arm.group) meshes.push(mesh);
+		}
+	}
+	if (!meshes.length) return null;
+	try {
+		Canvas.scene.updateMatrixWorld(true);
+		main_preview.camera.updateMatrixWorld(true);
+		const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+		const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+		const raycaster = new THREE.Raycaster();
+		raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), main_preview.camera);
+		const hit = raycaster.intersectObjects(meshes, false)[0];
+		if (!hit || !hit.object || !hit.object.parent) return null;
+		let arm = null;
+		if (hit.object.parent === ov.op.group) arm = 'op';
+		else if (hit.object.parent === ov.sup.group) arm = 'sup';
+		if (!arm) return null;
+		return {
+			arm,
+			ctx: valid.ctx,
+			key: valid.key,
+			object: hit.object,
+			point: hit.point ? hit.point.clone() : null,
+		};
+	} catch (err) {
+		console.warn('[EFB] hand pick failed', err);
+		return null;
+	}
+}
+
+function beginHandDrag(event, hit) {
+	if (typeof main_preview === 'undefined' || !main_preview || !main_preview.canvas || !main_preview.camera) return false;
+	const canvas = main_preview.canvas;
+	const camera = main_preview.camera;
+	const controls = main_preview.controls || null;
+	const key = hit.key;
+	const arm = hit.arm;
+	try {
+		if (typeof Timeline !== 'undefined' && Timeline && Timeline.playing && typeof Timeline.pause === 'function') Timeline.pause();
+		const clock = getClock();
+		if (Math.abs((Number(clock.t) || 0) - key.t) > 0.003) seekToNormalized(key.t);
+		const t = clampNum(Number(getClock().t) || 0, 0, 1);
+		const ctx = getContext() || hit.ctx;
+		const motion = createMotion(ctx, t);
+		const view = ctx.data.view === 'local' ? 'local' : 'camera';
+		const rootM = new THREE.Matrix4().copy(ov.root.matrix);
+		const itemM = view === 'camera'
+			? new THREE.Matrix4().fromArray(Array.from(motion.item.e))
+			: new THREE.Matrix4();
+		const worldFromLocal = rootM.clone().multiply(itemM);
+		const localFromWorld = worldFromLocal.clone().invert();
+		const localRot = new THREE.Quaternion().setFromRotationMatrix(
+			new THREE.Matrix4().extractRotation(worldFromLocal),
+		);
+		const localRotInv = localRot.clone().invert();
+		camera.updateMatrixWorld(true);
+		const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+		const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+		const back = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 2).normalize();
+		const rect = canvas.getBoundingClientRect();
+		if (!(rect.height > 0)) return false;
+		const startP = key[arm].p.slice();
+		const fallbackWorldPos = () => new THREE.Vector3(startP[0], startP[1], startP[2]).applyMatrix4(worldFromLocal);
+		const worldPos = hit.point && typeof hit.point.clone === 'function'
+			? hit.point.clone()
+			: (hit.point || fallbackWorldPos());
+		let wpp = 0;
+		if (camera.isPerspectiveCamera) {
+			const forward = back.clone().negate();
+			const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+			const depth = Math.abs(worldPos.clone().sub(camPos).dot(forward));
+			wpp = 2 * Math.tan((Number(camera.fov) || 45) * DEG / 2) * depth / rect.height;
+		} else if (camera.isOrthographicCamera) {
+			const zoom = Number(camera.zoom) || 1;
+			wpp = ((Number(camera.top) - Number(camera.bottom)) / zoom) / rect.height;
+		}
+		if (!Number.isFinite(wpp) || wpp <= 0) return false;
+		const previous = ov.drag || {};
+		const next = emptyHandDragState();
+		next.active = true;
+		next.pointerId = event.pointerId;
+		next.arm = arm;
+		next.key = key;
+		next.mode = ui.dragMode === 'rotate' ? 'rotate' : 'translate';
+		next.startX = event.clientX;
+		next.startY = event.clientY;
+		next.startP = startP;
+		next.startQ = key[arm].q.slice();
+		next.worldFromLocal = worldFromLocal;
+		next.localFromWorld = localFromWorld;
+		next.localRot = localRot;
+		next.localRotInv = localRotInv;
+		next.right = right;
+		next.up = up;
+		next.back = back;
+		next.wpp = wpp;
+		next.controls = controls;
+		next.controlsWasEnabled = controls ? controls.enabled : null;
+		next.cursorOwned = !!previous.cursorOwned;
+		next.cursorSaved = previous.cursorSaved || '';
+		ov.drag = next;
+		if (controls) controls.enabled = false;
+		setCanvasDragCursor('grabbing');
+		return true;
+	} catch (err) {
+		console.warn('[EFB] begin hand drag failed', err);
+		return false;
+	}
+}
+
+function transformDirectionByMatrix4(matrix, vector, target) {
+	const e = matrix.elements;
+	const x = vector.x, y = vector.y, z = vector.z;
+	target.set(
+		e[0] * x + e[4] * y + e[8] * z,
+		e[1] * x + e[5] * y + e[9] * z,
+		e[2] * x + e[6] * y + e[10] * z,
+	);
+	return target;
+}
+
+function updateHandDrag(event) {
+	const drag = ov.drag;
+	if (!drag || !drag.active || event.pointerId !== drag.pointerId) return false;
+	const key = drag.key;
+	const arm = drag.arm;
+	if (!key || !arm || !key[arm]) return false;
+	const dx = event.clientX - drag.startX;
+	const dy = event.clientY - drag.startY;
+	if (drag.mode === 'translate') {
+		const slow = event.shiftKey ? 0.2 : 1;
+		const worldDelta = new THREE.Vector3().copy(drag.right).multiplyScalar(dx * drag.wpp * slow);
+		worldDelta.addScaledVector(drag.up, -dy * drag.wpp * slow);
+		const localDelta = transformDirectionByMatrix4(drag.localFromWorld, worldDelta, new THREE.Vector3());
+		key[arm].p = [
+			round(drag.startP[0] + localDelta.x, 4),
+			round(drag.startP[1] + localDelta.y, 4),
+			round(drag.startP[2] + localDelta.z, 4),
+		];
+	} else {
+		const qDelta = new THREE.Quaternion();
+		if (event.shiftKey) {
+			qDelta.setFromAxisAngle(drag.back, -dx * 0.008);
+		} else {
+			const qPitch = new THREE.Quaternion().setFromAxisAngle(drag.right, dy * 0.008);
+			const qYaw = new THREE.Quaternion().setFromAxisAngle(drag.up, -dx * 0.008);
+			qDelta.copy(qPitch).multiply(qYaw);
+		}
+		const qLocalDelta = new THREE.Quaternion()
+			.copy(drag.localRotInv)
+			.multiply(qDelta)
+			.multiply(drag.localRot);
+		const startQ = new THREE.Quaternion(drag.startQ[0], drag.startQ[1], drag.startQ[2], drag.startQ[3]);
+		const nextQ = qLocalDelta.multiply(startQ).normalize();
+		key[arm].q = [nextQ.x, nextQ.y, nextQ.z, nextQ.w].map(v => round(v, 6));
+	}
+	updateOverlay();
+	return true;
+}
+
+function finishHandDrag(mark = true, refresh = true) {
+	const drag = ov.drag;
+	if (!drag || !drag.active) {
+		setCanvasDragCursor(null);
+		return;
+	}
+	drag.active = false;
+	if (drag.controls) drag.controls.enabled = drag.controlsWasEnabled;
+	setCanvasDragCursor(null);
+	ov.drag = emptyHandDragState();
+	if (mark) markDirty();
+	if (refresh) {
+		try { updateOverlay(); } catch (err) { console.warn('[EFB] refresh after hand drag failed', err); }
+	}
+}
+
+function isPreviewCanvasEvent(event) {
+	const canvas = getPreviewCanvas();
+	return !!canvas && event.target === canvas;
+}
+
+function onHandPointerDown(event) {
+	if (ov.drag.active || event.button !== 0 || !isPreviewCanvasEvent(event)) return;
+	const hit = pickDraggableHand(event);
+	if (!hit) return;
+	event.preventDefault();
+	event.stopImmediatePropagation();
+	if (!beginHandDrag(event, hit)) setCanvasDragCursor(null);
+}
+
+function onHandPointerMove(event) {
+	const drag = ov.drag;
+	if (drag && drag.active) {
+		if (event.pointerId !== drag.pointerId) return;
+		if (isPreviewCanvasEvent(event)) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+		}
+		try {
+			if (!updateHandDrag(event)) finishHandDrag(true, true);
+		} catch (err) {
+			console.warn('[EFB] hand drag update failed', err);
+			finishHandDrag(true, true);
+		}
+		return;
+	}
+	if (!isPreviewCanvasEvent(event)) {
+		if (ov.drag.cursorOwned) setCanvasDragCursor(null);
+		return;
+	}
+	if (event.pointerType === 'touch' || event.buttons) {
+		setCanvasDragCursor(null);
+		return;
+	}
+	setCanvasDragCursor(pickDraggableHand(event) ? 'grab' : null);
+}
+
+function onHandMouseMove(event) {
+	if (ov.drag.active && isPreviewCanvasEvent(event)) event.stopImmediatePropagation();
+}
+
+function onHandPointerUp(event) {
+	const drag = ov.drag;
+	if (!drag || !drag.active || event.pointerId !== drag.pointerId) return;
+	if (isPreviewCanvasEvent(event)) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	}
+	finishHandDrag(true, true);
+}
+
+function onHandWindowBlur() {
+	if (ov.drag.active) finishHandDrag(true, true);
+	else setCanvasDragCursor(null);
+}
+
+let handDragBound = false;
+
+function bindHandDragHandlers() {
+	if (handDragBound || typeof window === 'undefined' || !window.addEventListener) return;
+	const dragOptions = { capture: true, passive: false };
+	window.addEventListener('pointerdown', onHandPointerDown, dragOptions);
+	window.addEventListener('pointermove', onHandPointerMove, dragOptions);
+	window.addEventListener('mousemove', onHandMouseMove, dragOptions);
+	window.addEventListener('pointerup', onHandPointerUp, dragOptions);
+	window.addEventListener('pointercancel', onHandPointerUp, dragOptions);
+	window.addEventListener('blur', onHandWindowBlur, true);
+	handDragBound = true;
+}
+
+function unbindHandDragHandlers() {
+	if (!handDragBound || typeof window === 'undefined' || !window.removeEventListener) return;
+	window.removeEventListener('pointerdown', onHandPointerDown, true);
+	window.removeEventListener('pointermove', onHandPointerMove, true);
+	window.removeEventListener('mousemove', onHandMouseMove, true);
+	window.removeEventListener('pointerup', onHandPointerUp, true);
+	window.removeEventListener('pointercancel', onHandPointerUp, true);
+	window.removeEventListener('blur', onHandWindowBlur, true);
+	handDragBound = false;
+}
+
+// ---------------------------------------------------------------------------
 // Checks & quick fixes
 // ---------------------------------------------------------------------------
 
@@ -1920,6 +2263,7 @@ function createPanel() {
 					enterAnimate() { enterAnimateModeForPreview(); this.refreshNow(); },
 					realignView() { realignViewCamera(); this.refreshNow(); },
 					setMode(m) { setMode(m); this.refreshNow(); },
+					setDragMode(m) { ui.dragMode = m === 'rotate' ? 'rotate' : 'translate'; this.refreshNow(); },
 					setRoot(v) { setManualRoot(v); this.refreshNow(); },
 					togglePlay() { togglePlayback(); this.refreshNow(); },
 					jumpMarker(dir) { jumpMarker(dir); this.refreshNow(); },
@@ -2196,6 +2540,14 @@ function createPanel() {
 								<button class="efb-btn efb-btn-mini efb-btn-danger" @click="deleteSelected">删除</button>
 							</span>
 						</div>
+						<div class="efb-field">
+							<span>3D 拖动</span>
+							<div class="efb-seg">
+								<button :class="['efb-seg-btn', snap.dragMode === 'translate' ? 'active' : '']" @click="setDragMode('translate')">移动</button>
+								<button :class="['efb-seg-btn', snap.dragMode === 'rotate' ? 'active' : '']" @click="setDragMode('rotate')">旋转</button>
+							</div>
+						</div>
+						<div class="efb-note">在右侧 3D 预览里直接按住要调整的手拖动：移动 = 屏幕平面移动（按住 Shift 微调 0.2 倍速）；旋转 = 左右偏航 / 上下俯仰（按住 Shift 变为翻滚）。</div>
 						<div v-for="arm in ['op', 'sup']" :key="arm" class="efb-arm-edit">
 							<div class="efb-arm-title">{{ arm === 'op' ? '操作手' : '辅助手' }} <span class="efb-muted">物品局部坐标 · px / 度</span></div>
 							<div class="efb-vec">
@@ -2210,7 +2562,7 @@ function createPanel() {
 							</div>
 						</div>
 					</div>
-					<div v-else class="efb-note">点击上方时间标签选中关键帧，即可微调操作手/辅助手的位置与旋转；修改实时反映到 3D 预览。</div>
+					<div v-else class="efb-note">点击上方时间标签选中关键帧，即可微调操作手/辅助手的位置与旋转；选中后还可在 3D 预览里直接拖动手。修改实时反映到 3D 预览。</div>
 				</template>
 			</template>
 			<div v-else class="efb-note">当前显示{{ snap.motionGeneric ? '通用回退动作' : '项目 Java 的双手程序动作（DoseMotion / FixationMotion / DressingMotion）' }}。切到「自定义关键帧」后可烘焙成可编辑关键帧并微调。</div>
@@ -2279,6 +2631,7 @@ function onRenderFrame() {
 }
 
 function onSelectProject() {
+	try { if (ov.drag.active) finishHandDrag(false, false); } catch (err) {}
 	ui.selectedKeyT = null;
 	ui.exportStatus = null;
 	ui.lastProjectKey = '';
@@ -2288,6 +2641,7 @@ function onSelectProject() {
 function onPluginLoad() {
 	if (active) return;
 	active = true;
+	try { bindHandDragHandlers(); } catch (err) { console.warn('[EFB] bind drag handlers failed', err); }
 	try {
 		if (typeof Blockbench !== 'undefined' && Blockbench.addCSS) cssHandle = Blockbench.addCSS(PANEL_CSS);
 	} catch (err) { console.warn('[EFB] addCSS failed', err); }
@@ -2323,6 +2677,8 @@ function onPluginLoad() {
 function onPluginUnload() {
 	if (!active) return;
 	active = false;
+	try { unbindHandDragHandlers(); } catch (err) {}
+	try { finishHandDrag(true, false); } catch (err) {}
 	try {
 		if (typeof Blockbench !== 'undefined' && Blockbench.removeListener) {
 			Blockbench.removeListener('render_frame', onRenderFrame);
