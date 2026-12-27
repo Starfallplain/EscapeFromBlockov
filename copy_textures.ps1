@@ -1,10 +1,15 @@
+param(
+    [switch]$ForceTextures
+)
+
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $MOD_ID = "escapefromblockov"
-$Root = "src\main\resources"
+$ProjectRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+$Root = "$ProjectRoot\src\main\resources"
 $CsvPath = "$Root\items.csv"
 $TargetDir = "$Root\assets\$MOD_ID\textures\item"
-$SourceDir = "G:\project\EscapeFromBlockov\raw_textures"
+$SourceDir = "$ProjectRoot\raw_textures"
 
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
@@ -16,8 +21,9 @@ $missing = @()
 foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace($line)) { continue }
 
-    $parts = $line -split "`t"
-    if ($parts.Count -lt 2) { $parts = $line -split "," }
+    # 统一：逗号优先，Tab 兼容
+    $parts = $line -split ","
+    if ($parts.Count -lt 2) { $parts = $line -split "`t" }
 
     $cleanParts = $parts | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
     if ($cleanParts.Count -lt 2) { continue }
@@ -27,12 +33,11 @@ foreach ($line in $lines) {
 
     $target = Join-Path $TargetDir "$id.png"
 
-    if (Test-Path $target) {
+    if ((Test-Path $target) -and -not $ForceTextures) {
         $skipped++
         continue
     }
 
-    # 找任意扩展名的同名文件
     $src = Get-ChildItem -Path $SourceDir -File | Where-Object {
         $_.BaseName -eq $id
     } | Select-Object -First 1
@@ -45,7 +50,7 @@ foreach ($line in $lines) {
     }
 }
 
-Write-Host "Copied: $copied, Skipped(existing): $skipped"
+Write-Host "Copied: $copied, Skipped(existing): $skipped, Force: $ForceTextures"
 if ($missing.Count -gt 0) {
     Write-Host "Missing textures for:"
     $missing | ForEach-Object { Write-Host "  $_" }
