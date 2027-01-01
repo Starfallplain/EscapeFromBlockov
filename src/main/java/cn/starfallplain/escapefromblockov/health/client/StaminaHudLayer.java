@@ -21,9 +21,17 @@ public final class StaminaHudLayer {
         LocalPlayer player = minecraft.player;
         if (player == null || minecraft.options.hideGui || minecraft.screen != null || player.isSpectator()) return;
 
-        int x = (graphics.guiWidth() - HOTBAR_WIDTH) / 2 + HOTBAR_WIDTH + 6;
-        int y = graphics.guiHeight() - 50;
-        if (x + WIDTH > graphics.guiWidth() - 2) x = graphics.guiWidth() - WIDTH - 2;
+        int guiWidth = graphics.guiWidth();
+        int guiHeight = graphics.guiHeight();
+        int hotbarLeft = (guiWidth - HOTBAR_WIDTH) / 2;
+        int hotbarRight = hotbarLeft + HOTBAR_WIDTH;
+        int x = hotbarRight + 6;
+        int y = guiHeight - 50;
+        if (x + WIDTH > guiWidth - 2) {
+            // 窄窗口没有右侧空间时，移到快捷栏正上方并留出固定间隙。
+            x = Math.max(2, (guiWidth - WIDTH) / 2);
+            y = Math.max(2, guiHeight - 22 - HEIGHT - 6);
+        }
 
         PixelUi.panel(graphics, x, y, WIDTH, HEIGHT);
         float ratio = StaminaApi.getRatio(player);

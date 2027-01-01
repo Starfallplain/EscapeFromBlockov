@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.client.shortcut;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionRequest;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionType;
+import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -22,7 +23,7 @@ public final class QuickActionClientEvents {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.getConnection() == null) return;
+        if (!ClientUiContext.isGameplaySession(minecraft)) return;
         while (QuickActionKeybinds.OPEN_TACTICAL.consumeClick()) {
             send(QuickActionType.OPEN_TACTICAL);
         }

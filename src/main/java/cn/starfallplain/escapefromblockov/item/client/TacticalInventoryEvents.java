@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.item.client;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.item.inventory.OpenTacticalInventoryPayload;
 import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenus;
+import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.neoforged.api.distmarker.Dist;
@@ -30,7 +31,7 @@ public final class TacticalInventoryEvents {
         if (event.getNewScreen() == null
                 || event.getNewScreen().getClass() != InventoryScreen.class) return;
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.gameMode == null
+        if (!ClientUiContext.isGameplaySession(minecraft) || minecraft.gameMode == null
                 || minecraft.gameMode.hasInfiniteItems()) return;
 
         event.setCanceled(true);
@@ -40,6 +41,7 @@ public final class TacticalInventoryEvents {
     @SubscribeEvent
     public static void onContainerForeground(ContainerScreenEvent.Render.Foreground event) {
         if (!(event.getContainerScreen() instanceof TacticalInventoryScreen screen)) return;
+        if (!ClientUiContext.isGameplaySession(Minecraft.getInstance())) return;
         screen.renderTacticalForeground(event.getGuiGraphics(),
                 event.getMouseX(), event.getMouseY());
     }

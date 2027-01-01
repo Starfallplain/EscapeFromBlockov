@@ -38,6 +38,10 @@ public final class MedicalScreen extends Screen {
     private final int slot;
     private final MedicalItem item;
     private boolean choosing;
+    private int panelX;
+    private int panelY;
+    private int panelWidth;
+    private int panelHeight;
     // 一次左键拿取可以直接拖放，也可以松开后再点部位。只有首次拿取能触发拖放。
     private static Pickup pickup;
     private static boolean dragging;
@@ -198,18 +202,32 @@ public final class MedicalScreen extends Screen {
         var player = minecraft.player;
         if (player == null) return;
         ItemStack stack = player.getInventory().getItem(slot);
-        int x = width / 2 - 108;
-        int y = height / 2 - (choosing ? 80 : 21);
+        this.panelWidth = Math.min(236, Math.max(120, this.width - 8));
+        int buttonWidth = Math.max(80, this.panelWidth - 20);
         if (!choosing) {
+            this.panelHeight = Math.min(128, Math.max(88, this.height - 8));
+            this.panelX = (this.width - this.panelWidth) / 2;
+            this.panelY = (this.height - this.panelHeight) / 2;
+            int x = this.panelX + 10;
+            int y = this.panelY + 24;
             addRenderableWidget(Button.builder(label("use"), button -> {
                 if (item.spec.treatment().systemic()) send("");
                 else {
                     choosing = true;
                     rebuildWidgets();
                 }
-            }).bounds(x, y, 216, 20).build());
-            y += 22;
+            }).bounds(x, y, buttonWidth, 20).build());
         } else {
+            int partCount = BodyPart.all().length;
+            int rowHeight = Math.max(12, Math.min(18, (this.height - 88) / partCount));
+            int actionHeight = Math.max(16, rowHeight);
+            int contentHeight = partCount * (rowHeight + 2) + 2 + actionHeight;
+            this.panelHeight = Math.min(214, Math.max(150, contentHeight + 36));
+            this.panelHeight = Math.min(this.panelHeight, Math.max(120, this.height - 8));
+            this.panelX = (this.width - this.panelWidth) / 2;
+            this.panelY = (this.height - this.panelHeight) / 2;
+            int x = this.panelX + 10;
+            int y = Math.max(this.panelY + 22, this.panelY + (this.panelHeight - contentHeight) / 2);
             for (BodyPart part : BodyPart.all()) {
                 var preview = HealthApi.preview(player, item.spec.treatment(), part, item.remaining(stack));
                 var text = Component.translatable(part.getTranslationKey()).append("  "
@@ -231,28 +249,36 @@ public final class MedicalScreen extends Screen {
                     text.append("   −" + preview.cost());
                 }
                 else info.append(" ").append(label("unavailable"));
-                var button = Button.builder(text, b -> send(part.getId())).bounds(x, y, 216, 18).build();
+                var button = Button.builder(text, b -> send(part.getId()))
+                        .bounds(x, y, buttonWidth, rowHeight).build();
                 button.active = preview.valid();
                 if (!info.getString().isBlank()) button.setTooltip(Tooltip.create(info));
                 addRenderableWidget(button);
-                y += 20;
+                y += rowHeight + 2;
             }
-            addRenderableWidget(Button.builder(label("auto"), b -> send("")).bounds(x, y, 106, 20).build());
-            x += 110;
+            int halfWidth = Math.max(40, (buttonWidth - 4) / 2);
+            addRenderableWidget(Button.builder(label("auto"), b -> send(""))
+                    .bounds(x, y, halfWidth, actionHeight).build());
+            x += halfWidth + 4;
+            addRenderableWidget(Button.builder(label("cancel"), b -> onClose())
+                    .bounds(x, y, Math.max(40, buttonWidth - halfWidth - 4), actionHeight).build());
+            return;
         }
-        addRenderableWidget(Button.builder(label("cancel"), b -> onClose()).bounds(x, y, choosing ? 106 : 216, 20).build());
+        addRenderableWidget(Button.builder(label("cancel"), b -> onClose())
+                .bounds(this.panelX + 10, this.panelY + 46, buttonWidth, 20).build());
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
-        graphics.drawCenteredString(font, choosing ? label("select") : title, width / 2, height / 2 - (choosing ? 96 : 40), 0xFFFFFF);
+        graphics.drawCenteredString(font, choosing ? label("select") : title,
+                this.width / 2, this.panelY + 9, 0xFFFFFF);
         if (!choosing && minecraft.player != null) {
             var stack = minecraft.player.getInventory().getItem(slot);
-            int y = height / 2 + 30;
+            int y = this.panelY + 70;
             for (var line : ItemInspectApi.inspect(stack, minecraft.player).lines()) {
-                if (y > height - 10) break;
-                graphics.drawCenteredString(font, line, width / 2, y, 0xFFFFFF);
+                if (y > this.panelY + this.panelHeight - 10) break;
+                graphics.drawCenteredString(font, line, this.width / 2, y, 0xFFFFFF);
                 y += 10;
             }
         }
@@ -261,12 +287,9 @@ public final class MedicalScreen extends Screen {
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        int panelWidth = 236;
-        int panelHeight = choosing ? 214 : 128;
-        PixelUi.panel(graphics, width / 2 - panelWidth / 2, height / 2 - panelHeight / 2,
-                panelWidth, panelHeight);
-        graphics.fill(width / 2 - panelWidth / 2 + 8, height / 2 - panelHeight / 2 + 20,
-                width / 2 + panelWidth / 2 - 8, height / 2 - panelHeight / 2 + 21, PixelUi.BORDER);
+        PixelUi.panel(graphics, this.panelX, this.panelY, this.panelWidth, this.panelHeight);
+        graphics.fill(this.panelX + 8, this.panelY + 20,
+                this.panelX + this.panelWidth - 8, this.panelY + 21, PixelUi.BORDER);
     }
 
     @Override public boolean isPauseScreen() { return false; }

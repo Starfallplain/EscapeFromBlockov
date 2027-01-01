@@ -45,6 +45,8 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
     private static final int WEAPON_HEIGHT = 34;
     private static final int MAX_CONTAINER_VISIBLE_ROWS = 2;
     private static final int EMPTY_CONTAINER_HEIGHT = SECTION_HEADER + 9 + 2;
+    private static final int MIN_LAYOUT_WIDTH = 400;
+    private static final int MIN_LAYOUT_HEIGHT = 230;
 
     private static final Component[] TABS = {
             key("tab.overview"), key("tab.gear"), key("tab.health"), key("tab.skills"),
@@ -93,6 +95,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
         super.init();
         this.leftPos = 0;
         this.topPos = 0;
+        this.activeLayout = null;
     }
 
     @Override
@@ -107,6 +110,10 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
         positionSlots(layout, mouseX, mouseY);
 
         PixelUi.screenBackdrop(graphics, this.width, this.height);
+        graphics.pose().pushPose();
+        graphics.pose().scale(layout.scale(), layout.scale(), 1.0F);
+        int logicalMouseX = Math.round(layout.toLogicalX(mouseX));
+        int logicalMouseY = Math.round(layout.toLogicalY(mouseY));
         drawTopBar(graphics, layout);
         drawCharacterStageBackdrop(graphics, layout);
 
@@ -115,14 +122,15 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
                 character.x(), character.y(), character.right(), character.bottom(),
                 layout.characterScale(), 0.0625F, mouseX, mouseY, player);
 
-        drawEquipmentSlots(graphics, layout, mouseX, mouseY);
-        drawWeaponSlot(graphics, layout.primary(), mouseX, mouseY);
-        drawWeaponSlot(graphics, layout.secondary(), mouseX, mouseY);
+        drawEquipmentSlots(graphics, layout, logicalMouseX, logicalMouseY);
+        drawWeaponSlot(graphics, layout.primary(), logicalMouseX, logicalMouseY);
+        drawWeaponSlot(graphics, layout.secondary(), logicalMouseX, logicalMouseY);
         for (ContainerPlacement container : layout.containers()) {
-            drawContainer(graphics, container, mouseX, mouseY);
+            drawContainer(graphics, container, logicalMouseX, logicalMouseY);
         }
-        drawMainInventory(graphics, layout.mainInventory(), mouseX, mouseY);
-        drawHotbar(graphics, layout, mouseX, mouseY);
+        drawMainInventory(graphics, layout.mainInventory(), logicalMouseX, logicalMouseY);
+        drawHotbar(graphics, layout, logicalMouseX, logicalMouseY);
+        graphics.pose().popPose();
     }
 
     @Override
@@ -132,7 +140,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
     void renderTacticalForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         InventoryLayout layout = this.activeLayout;
         if (layout == null || this.hoveredSlot == null) return;
-        Rect hit = slotVisualRect(layout, this.hoveredSlot.index);
+        Rect hit = layout.toScreen(slotVisualRect(layout, this.hoveredSlot.index));
         if (hit != null) {
             graphics.renderOutline(hit.x(), hit.y(), hit.width(), hit.height(), PixelUi.HIGHLIGHT);
         }
@@ -150,8 +158,8 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
 
         int hitX = slot.x;
         int hitY = slot.y;
-        accessor.efb$setX(iconX);
-        accessor.efb$setY(iconY);
+        accessor.efb$setX(layout.toScreenX(iconX));
+        accessor.efb$setY(layout.toScreenY(iconY));
         super.renderSlot(graphics, slot);
         accessor.efb$setX(hitX);
         accessor.efb$setY(hitY);
@@ -163,7 +171,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
         InventoryLayout layout = this.activeLayout;
         WeaponPlacement weapon = layout == null ? null : layout.weapon(slot.index);
         if (weapon != null) {
-            Rect rect = weapon.rect();
+            Rect rect = layout.toScreen(weapon.rect());
             graphics.fill(rect.x() + 1, rect.y() + 1, rect.right() - 1,
                     rect.bottom() - 1, 0x28B9C5C8);
             return;
@@ -201,7 +209,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
         if (layout != null && scrollY != 0.0D) {
             for (ContainerPlacement container : layout.containers()) {
                 PanelShape shape = container.shape();
-                if (!shape.panel().contains(mouseX, mouseY)
+                if (!layout.toScreen(shape.panel()).contains(mouseX, mouseY)
                         || shape.totalRows() <= shape.visibleRows()) continue;
                 int direction = scrollY < 0.0D ? 1 : -1;
                 int max = shape.totalRows() - shape.visibleRows();
@@ -244,15 +252,20 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
      * renderSlot keeps the icon fixed in the card's item position.
      */
     private InventoryLayout buildLayout() {
+        float scale = Math.min(1.0F, Math.min(this.width / (float) MIN_LAYOUT_WIDTH,
+                this.height / (float) MIN_LAYOUT_HEIGHT));
+        scale = Math.max(0.1F, scale);
+        int screenWidth = Math.max(1, Math.round(this.width / scale));
+        int screenHeight = Math.max(1, Math.round(this.height / scale));
         int headerHeight = 20;
         int hotbarHeight = HOTBAR_HEIGHT;
-        int hotbarY = this.height - hotbarHeight;
+        int hotbarY = screenHeight - hotbarHeight;
         int contentTop = headerHeight + MARGIN;
         int contentBottom = hotbarY - MARGIN;
         int contentHeight = Math.max(1, contentBottom - contentTop);
 
-        int leftWidth = Math.max(196, Math.min(240, Math.round(this.width * 0.50F)));
-        int compactLeft = this.width - (MAIN_COLUMNS * CELL + 12) - MARGIN * 2 - PANEL_GAP;
+        int leftWidth = Math.max(196, Math.min(240, Math.round(screenWidth * 0.50F)));
+        int compactLeft = screenWidth - (MAIN_COLUMNS * CELL + 12) - MARGIN * 2 - PANEL_GAP;
         leftWidth = Math.min(leftWidth, Math.max(196, compactLeft));
         Rect equipmentSurface = new Rect(MARGIN, contentTop, Math.max(1, leftWidth), contentHeight);
 
@@ -300,7 +313,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
         }
 
         int rightX = equipmentSurface.right() + PANEL_GAP;
-        int rightWidth = Math.max(1, this.width - rightX - MARGIN);
+        int rightWidth = Math.max(1, screenWidth - rightX - MARGIN);
         int mainHeight = SECTION_HEADER + MAIN_ROWS * CELL + 2;
         int mainPanelY = contentBottom - mainHeight;
         Rect mainPanel = new Rect(rightX, mainPanelY, rightWidth, mainHeight);
@@ -338,7 +351,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
                         TacticalInventoryMenu.MAIN_INVENTORY_COUNT));
 
         int hotbarWidth = TacticalInventoryMenu.HOTBAR_COUNT * CONTAINER_CELL;
-        int hotbarX = Math.max(8, (this.width - hotbarWidth) / 2);
+        int hotbarX = Math.max(8, (screenWidth - hotbarWidth) / 2);
         List<HotbarPlacement> hotbar = new ArrayList<>(TacticalInventoryMenu.HOTBAR_COUNT);
         for (int i = 0; i < TacticalInventoryMenu.HOTBAR_COUNT; i++) {
             Rect rect = new Rect(hotbarX + i * CONTAINER_CELL, hotbarY + 3,
@@ -346,7 +359,8 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
             hotbar.add(new HotbarPlacement(TacticalInventoryMenu.HOTBAR_START + i, rect, i + 1));
         }
 
-        return new InventoryLayout(headerHeight, hotbarY, hotbarHeight, equipmentSurface,
+        return new InventoryLayout(scale, screenWidth, screenHeight,
+                headerHeight, hotbarY, hotbarHeight, equipmentSurface,
                 character, characterScale, List.copyOf(equipment), primary, secondary,
                 List.copyOf(containers), mainInventory, List.copyOf(hotbar));
     }
@@ -411,7 +425,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
                 int x = shape.gridX() + (column - shape.firstColumn()) * CONTAINER_CELL;
                 int y = shape.gridY() + (row - shape.firstRow()) * CONTAINER_CELL;
                 placeVisibleSlot(this.menu.getSlot(this.menu.firstSlot(container.kind()) + cell),
-                        x + 1, y + 1);
+                        layout.toScreenX(x + 1), layout.toScreenY(y + 1));
             }
         }
 
@@ -420,34 +434,42 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
             int column = index % MAIN_COLUMNS;
             int row = index / MAIN_COLUMNS;
             placeVisibleSlot(this.menu.getSlot(TacticalInventoryMenu.MAIN_INVENTORY_START + index),
-                    main.gridX() + column * CELL + 1, main.gridY() + row * CELL + 1);
+                    layout.toScreenX(main.gridX() + column * CELL + 1),
+                    layout.toScreenY(main.gridY() + row * CELL + 1));
         }
         for (HotbarPlacement placement : layout.hotbar()) {
             placeVisibleSlot(this.menu.getSlot(placement.menuIndex()),
-                    placement.rect().x() + 4, placement.rect().y() + 3);
+                    layout.toScreenX(placement.rect().x() + 4),
+                    layout.toScreenY(placement.rect().y() + 3));
         }
     }
 
     private void updateCardHitboxes(int mouseX, int mouseY) {
         InventoryLayout layout = this.activeLayout;
         if (layout == null) return;
+        int logicalMouseX = (int) Math.floor(layout.toLogicalX(mouseX));
+        int logicalMouseY = (int) Math.floor(layout.toLogicalY(mouseY));
         for (EquipmentPlacement placement : layout.equipment()) {
-            positionCardSlot(placement.menuIndex(), placement.rect(),
-                    placement.rect().x() + 2, placement.rect().y() + 2, mouseX, mouseY);
+            positionCardSlot(layout, placement.menuIndex(), placement.rect(),
+                    placement.rect().x() + 2, placement.rect().y() + 2,
+                    logicalMouseX, logicalMouseY, mouseX, mouseY);
         }
-        positionCardSlot(layout.primary().menuIndex(), layout.primary().rect(),
-                layout.primary().itemX(), layout.primary().itemY(), mouseX, mouseY);
-        positionCardSlot(layout.secondary().menuIndex(), layout.secondary().rect(),
-                layout.secondary().itemX(), layout.secondary().itemY(), mouseX, mouseY);
+        positionCardSlot(layout, layout.primary().menuIndex(), layout.primary().rect(),
+                layout.primary().itemX(), layout.primary().itemY(),
+                logicalMouseX, logicalMouseY, mouseX, mouseY);
+        positionCardSlot(layout, layout.secondary().menuIndex(), layout.secondary().rect(),
+                layout.secondary().itemX(), layout.secondary().itemY(),
+                logicalMouseX, logicalMouseY, mouseX, mouseY);
     }
 
-    private void positionCardSlot(int menuIndex, Rect rect, int itemX, int itemY,
+    private void positionCardSlot(InventoryLayout layout, int menuIndex, Rect rect,
+                                  int itemX, int itemY, int logicalMouseX, int logicalMouseY,
                                   int mouseX, int mouseY) {
         Slot slot = this.menu.getSlot(menuIndex);
-        if (rect.contains(mouseX, mouseY)) {
+        if (rect.contains(logicalMouseX, logicalMouseY)) {
             placeVisibleSlot(slot, mouseX - 8, mouseY - 8);
         } else {
-            placeVisibleSlot(slot, itemX, itemY);
+            placeVisibleSlot(slot, layout.toScreenX(itemX), layout.toScreenY(itemY));
         }
     }
 
@@ -464,8 +486,8 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
 
     private void drawTopBar(GuiGraphics graphics, InventoryLayout layout) {
         Font font = Minecraft.getInstance().font;
-        PixelUi.headerStrip(graphics, 0, 0, this.width, layout.headerHeight());
-        graphics.fill(0, layout.headerHeight() - 2, this.width, layout.headerHeight(), PixelUi.ACCENT_DARK);
+        PixelUi.headerStrip(graphics, 0, 0, layout.screenWidth(), layout.headerHeight());
+        graphics.fill(0, layout.headerHeight() - 2, layout.screenWidth(), layout.headerHeight(), PixelUi.ACCENT_DARK);
 
         int tabX = 8;
         for (int i = 0; i < TABS.length; i++) {
@@ -656,7 +678,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
     private void drawHotbar(GuiGraphics graphics, InventoryLayout layout,
                             int mouseX, int mouseY) {
         Font font = Minecraft.getInstance().font;
-        PixelUi.panel(graphics, 0, layout.hotbarY(), this.width, layout.hotbarHeight());
+        PixelUi.panel(graphics, 0, layout.hotbarY(), layout.screenWidth(), layout.hotbarHeight());
         graphics.drawString(font, key("quickbar_title"), 8, layout.hotbarY() + 3,
                 PixelUi.TEXT, false);
 
@@ -861,16 +883,19 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
     @Override
     public boolean isInHealthPanel(double mouseX, double mouseY) {
         InventoryLayout layout = this.activeLayout;
-        return layout != null && layout.character().contains(mouseX, mouseY);
+        return layout != null && layout.character().contains(
+                layout.toLogicalX(mouseX), layout.toLogicalY(mouseY));
     }
 
     @Override
     @Nullable
     public BodyPart healthPartAt(double mouseX, double mouseY) {
         InventoryLayout layout = this.activeLayout;
-        if (layout == null || !layout.character().contains(mouseX, mouseY)) return null;
+        double logicalX = layout == null ? mouseX : layout.toLogicalX(mouseX);
+        double logicalY = layout == null ? mouseY : layout.toLogicalY(mouseY);
+        if (layout == null || !layout.character().contains(logicalX, logicalY)) return null;
         for (BodyPart part : BodyPart.all()) {
-            if (bodyPartBounds(layout.character(), part).contains(mouseX, mouseY)) return part;
+            if (bodyPartBounds(layout.character(), part).contains(logicalX, logicalY)) return part;
         }
         return null;
     }
@@ -880,6 +905,8 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
                                     @Nullable BodyPart hovered, Component hint) {
         InventoryLayout layout = this.activeLayout;
         if (layout == null) return;
+        graphics.pose().pushPose();
+        graphics.pose().scale(layout.scale(), layout.scale(), 1.0F);
         Rect region = layout.character();
         for (BodyPart part : BodyPart.all()) {
             Rect bounds = bodyPartBounds(region, part);
@@ -905,6 +932,7 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
             graphics.drawCenteredString(font, lines.get(0),
                     region.x() + region.width() / 2, hintY + 1, PixelUi.TEXT);
         }
+        graphics.pose().popPose();
     }
 
     private static Rect bodyPartBounds(Rect region, BodyPart part) {
@@ -957,13 +985,40 @@ public final class TacticalInventoryScreen extends AbstractContainerScreen<Tacti
 
     private record HotbarPlacement(int menuIndex, Rect rect, int number) {}
 
-    private record InventoryLayout(int headerHeight, int hotbarY, int hotbarHeight,
+    private record InventoryLayout(float scale, int screenWidth, int screenHeight,
+                                   int headerHeight, int hotbarY, int hotbarHeight,
                                    Rect equipmentSurface, Rect character, int characterScale,
                                    List<EquipmentPlacement> equipment,
                                    WeaponPlacement primary, WeaponPlacement secondary,
                                    List<ContainerPlacement> containers,
                                    MainInventoryPlacement mainInventory,
                                    List<HotbarPlacement> hotbar) {
+        float toLogicalX(double x) {
+            return (float) (x / scale);
+        }
+
+        float toLogicalY(double y) {
+            return (float) (y / scale);
+        }
+
+        int toScreenX(int x) {
+            return Math.round(x * scale);
+        }
+
+        int toScreenY(int y) {
+            return Math.round(y * scale);
+        }
+
+        @Nullable
+        Rect toScreen(@Nullable Rect rect) {
+            if (rect == null) return null;
+            int left = toScreenX(rect.x());
+            int top = toScreenY(rect.y());
+            return new Rect(left, top,
+                    Math.max(1, toScreenX(rect.right()) - left),
+                    Math.max(1, toScreenY(rect.bottom()) - top));
+        }
+
         @Nullable
         WeaponPlacement weapon(int menuIndex) {
             if (primary.menuIndex() == menuIndex) return primary;

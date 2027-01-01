@@ -5,6 +5,7 @@ import cn.starfallplain.escapefromblockov.health.BodyPart;
 import cn.starfallplain.escapefromblockov.item.api.ItemUseApi;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalItem;
 import cn.starfallplain.escapefromblockov.item.medical.MedicalRequest;
+import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.DeltaTracker;
@@ -56,7 +57,7 @@ public final class MedicalHands {
     @SubscribeEvent
     public static void cancel(InputEvent.MouseButton.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen == null && mc.player != null && event.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT
+        if (ClientUiContext.isUnobstructedGameplay(mc) && event.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT
                 && event.getAction() == GLFW.GLFW_PRESS && active(mc.player) != null) {
             event.setCanceled(true);
             PacketDistributor.sendToServer(new MedicalRequest(-1, "", ""));
@@ -71,7 +72,7 @@ public final class MedicalHands {
 
     private static void progress(GuiGraphics graphics, DeltaTracker delta) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui || mc.screen != null) return;
+        if (!ClientUiContext.canRenderGameplayHud(mc)) return;
         var use = active(mc.player);
         if (use == null) return;
         int center = graphics.guiWidth() / 2;
@@ -87,8 +88,8 @@ public final class MedicalHands {
     @SubscribeEvent
     public static void render(RenderHandEvent event) {
         var mc = Minecraft.getInstance();
+        if (!ClientUiContext.isGameplaySession(mc)) return;
         var player = mc.player;
-        if (player == null) return;
         var use = active(player);
         if (use == null) return;
         event.setCanceled(true);
@@ -166,7 +167,7 @@ public final class MedicalHands {
     @SubscribeEvent
     public static void cameraAngles(ViewportEvent.ComputeCameraAngles event) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || !mc.options.getCameraType().isFirstPerson()) return;
+        if (!ClientUiContext.isGameplaySession(mc) || !mc.options.getCameraType().isFirstPerson()) return;
         var use = active(mc.player);
         if (use == null) return;
         float t = use.progress(mc.player, (float) event.getPartialTick());
@@ -202,7 +203,8 @@ public final class MedicalHands {
     @SubscribeEvent
     public static void cameraFov(ViewportEvent.ComputeFov event) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || !mc.options.getCameraType().isFirstPerson() || !event.usedConfiguredFov()) return;
+        if (!ClientUiContext.isGameplaySession(mc) || !mc.options.getCameraType().isFirstPerson()
+                || !event.usedConfiguredFov()) return;
         var use = active(mc.player);
         if (use == null) return;
         float t = use.progress(mc.player, (float) event.getPartialTick());

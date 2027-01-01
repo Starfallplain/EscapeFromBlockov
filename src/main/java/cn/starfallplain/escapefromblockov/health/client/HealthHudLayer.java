@@ -129,7 +129,8 @@ public final class HealthHudLayer {
         // 小窗口额外按屏幕高度封顶：极简 HUD 最多占屏幕高度的 25%，避免在矮窗口里显得过大
         float heightCapScale = screenHeight * MINIMAL_MAX_HEIGHT_FRACTION / MINIMAL_HEIGHT;
         fitScale = Math.min(fitScale, heightCapScale);
-        float scale = Math.min(MINIMAL_SCALE, Math.max(MINIMAL_MIN_SCALE, fitScale));
+        // 不设置过高的下限，极端窄窗也宁可缩得更小，也不能伸出屏幕边界。
+        float scale = Math.min(MINIMAL_SCALE, Math.max(0.01F, fitScale));
         int scaledWidth = Math.round(MINIMAL_WIDTH * scale);
         int scaledHeight = Math.round(MINIMAL_HEIGHT * scale);
         int x = Math.max(SCREEN_EDGE_MARGIN, hotbarLeft - scaledWidth - HOTBAR_GAP);
@@ -166,9 +167,13 @@ public final class HealthHudLayer {
         }
         int available = right - SCREEN_EDGE_MARGIN;
         if (available < 48) return null;
-        float scale = Math.min(1f, (float) available / DETAIL_PANEL_WIDTH);
+        int top = Math.max(screen.getGuiTop(), SCREEN_EDGE_MARGIN + HINT_HEIGHT);
+        int availableHeight = Math.max(1, screen.height - top - SCREEN_EDGE_MARGIN);
+        float widthScale = (float) available / DETAIL_PANEL_WIDTH;
+        float heightScale = (float) availableHeight / DETAIL_BASE_HEIGHT;
+        float scale = Math.min(1f, Math.min(widthScale, heightScale));
         int x = right - Math.round(DETAIL_PANEL_WIDTH * scale);
-        int y = Math.max(screen.getGuiTop(), SCREEN_EDGE_MARGIN + HINT_HEIGHT);
+        int y = top;
         int height = (int) ((screen.height - y - SCREEN_EDGE_MARGIN) / scale);
         int maxLines = Math.clamp((height - DETAIL_BASE_HEIGHT - STATUS_GAP) / STATUS_LINE_HEIGHT, 0, MAX_STATUS_LINES);
         return new Panel(x, y, scale, maxLines);
