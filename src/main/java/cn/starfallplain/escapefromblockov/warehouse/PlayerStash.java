@@ -132,6 +132,42 @@ public final class PlayerStash implements INBTSerializable<CompoundTag>, Contain
         return removed;
     }
 
+    /** Removes up to {@code count} stacks matching both item and data components. */
+    public int removeMatching(ItemStack template, int count) {
+        if (template == null || template.isEmpty() || count <= 0) {
+            return 0;
+        }
+        int remaining = count;
+        int removed = 0;
+        for (int i = 0; i < this.items.size() && remaining > 0; i++) {
+            ItemStack slot = this.items.get(i);
+            if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, template)) {
+                continue;
+            }
+            int take = Math.min(remaining, slot.getCount());
+            slot.shrink(take);
+            remaining -= take;
+            removed += take;
+            if (slot.isEmpty()) {
+                this.items.set(i, ItemStack.EMPTY);
+            }
+        }
+        return removed;
+    }
+
+    public int countMatching(ItemStack template) {
+        if (template == null || template.isEmpty()) {
+            return 0;
+        }
+        int total = 0;
+        for (ItemStack slot : this.items) {
+            if (!slot.isEmpty() && ItemStack.isSameItemSameComponents(slot, template)) {
+                total += slot.getCount();
+            }
+        }
+        return total;
+    }
+
     public int countItem(Item item) {
         if (item == null) {
             return 0;

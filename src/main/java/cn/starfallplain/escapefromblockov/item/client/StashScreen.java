@@ -23,11 +23,12 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     private int stashPage, bagPage;
     private Kind kind = Kind.POCKETS;
     private Button stashPrev, stashNext, bagPrev, bagNext, launch;
+    private Button savePreset, applyPreset, deletePreset;
 
     public StashScreen(StashMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 318;
-        imageHeight = 218;
+        imageHeight = 238;
     }
 
     @Override
@@ -48,7 +49,15 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
                 minecraft.player.connection.sendCommand("efbraid start");
             });
         }
+        savePreset = button("保存配装", 6, 214, 98, () -> sendLoadout("save"));
+        applyPreset = button("应用配装", 108, 214, 98, () -> sendLoadout("apply"));
+        deletePreset = button("删除配装", 210, 214, 102, () -> sendLoadout("delete"));
         arrange();
+    }
+
+    private void sendLoadout(String action) {
+        if (!menu.getCarried().isEmpty()) return;
+        minecraft.player.connection.sendCommand("efbloadout " + action + " 默认");
     }
 
     private void tab(String name, int x, Kind selected) {
@@ -77,6 +86,9 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         bagPrev.active = bagPage > 0;
         bagNext.active = (bagPage + 1) * BAG_PAGE < capacity;
         if (launch != null) launch.active = menu.getCarried().isEmpty();
+        savePreset.active = menu.getCarried().isEmpty();
+        applyPreset.active = menu.getCarried().isEmpty();
+        deletePreset.active = menu.getCarried().isEmpty();
         for (Slot slot : menu.slots) {
             if (slot.x != -10000) position(slot, -10000, -10000);
         }
