@@ -242,6 +242,28 @@ public final class HealthManager {
      */
     private static boolean applyHit(ServerPlayer player, PlayerHealth health, DamageSource source, float amount, DamageCategory category) {
         BodyPart part = HitLocationResolver.resolve(player, source);
+        return applyHitAt(player, health, source, amount, category, part);
+    }
+
+    /** Applies an already-resolved body-part hit (used by the TaCZ impact bridge). */
+    public static boolean applyGunHit(ServerPlayer player, BodyPart part, float amount, DamageSource source) {
+        if (player == null || part == null || amount <= 0.0F || player.isDeadOrDying()) {
+            return player != null && player.isDeadOrDying();
+        }
+        PlayerHealth health = getHealth(player);
+        if (health.isVitalPartDead()) {
+            killPlayer(player, source);
+            return true;
+        }
+        float adjusted = amount * (1.0F - health.medication().strength(DrugEffect.RESISTANCE) / 100.0F);
+        if (adjusted <= 0.0F) return false;
+        boolean lethal = applyHitAt(player, health, source, adjusted, DamageCategory.PROJECTILE, part);
+        if (!lethal) applyFeedback(player, source);
+        return lethal;
+    }
+
+    private static boolean applyHitAt(ServerPlayer player, PlayerHealth health, DamageSource source,
+                                      float amount, DamageCategory category, BodyPart part) {
 
         float overflow = health.applyDamageToPart(part, amount);
         clearBleedStatusesIfBlacked(health, part);
