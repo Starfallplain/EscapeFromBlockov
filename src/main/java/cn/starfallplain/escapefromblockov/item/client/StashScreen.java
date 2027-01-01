@@ -22,7 +22,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     private static final int BAG_PAGE = 27;
     private int stashPage, bagPage;
     private Kind kind = Kind.POCKETS;
-    private Button stashPrev, stashNext, bagPrev, bagNext, launch;
+    private Button stashPrev, stashNext, bagPrev, bagNext, launch, formalLaunch;
     private Button savePreset, applyPreset, deletePreset;
 
     public StashScreen(StashMenu menu, Inventory inventory, Component title) {
@@ -43,10 +43,15 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         tab("背包", 235, Kind.BACKPACK);
         tab("特殊", 267, Kind.SPECIAL);
         if (minecraft.hasSingleplayerServer() || minecraft.player.hasPermissions(2)) {
-            launch = button("货场演示", 6, 192, 142, () -> {
+            launch = button("货场演示", 6, 192, 68, () -> {
                 if (!menu.getCarried().isEmpty()) return;
                 onClose();
                 minecraft.player.connection.sendCommand("efbraid start");
+            });
+            formalLaunch = button("正式行动", 78, 192, 70, () -> {
+                if (!menu.getCarried().isEmpty()) return;
+                onClose();
+                minecraft.player.connection.sendCommand("efbraid startformal");
             });
         }
         savePreset = button("保存配装", 6, 214, 98, () -> sendLoadout("save"));
@@ -86,6 +91,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         bagPrev.active = bagPage > 0;
         bagNext.active = (bagPage + 1) * BAG_PAGE < capacity;
         if (launch != null) launch.active = menu.getCarried().isEmpty();
+        if (formalLaunch != null) formalLaunch.active = menu.getCarried().isEmpty();
         savePreset.active = menu.getCarried().isEmpty();
         applyPreset.active = menu.getCarried().isEmpty();
         deletePreset.active = menu.getCarried().isEmpty();

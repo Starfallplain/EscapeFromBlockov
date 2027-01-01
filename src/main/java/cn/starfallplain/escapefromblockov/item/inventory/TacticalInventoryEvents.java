@@ -17,7 +17,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 public final class TacticalInventoryEvents {
     private TacticalInventoryEvents() {}
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onLivingDrops(LivingDropsEvent event) {
         if (!(event.getEntity() instanceof Player player)
                 || player.level().isClientSide
@@ -26,15 +26,24 @@ public final class TacticalInventoryEvents {
         if (data == null) return;
 
         for (TacticalGearSlot gear : TacticalGearSlot.values()) {
+            if (gear == TacticalGearSlot.SPECIAL) continue;
             drop(event, player, data.getGear(gear));
         }
         for (var kind : cn.starfallplain.escapefromblockov.item.api.TacticalContainerLayout.Kind.values()) {
+            if (kind == cn.starfallplain.escapefromblockov.item.api.TacticalContainerLayout.Kind.SPECIAL) continue;
             for (int i = 0; i < TacticalInventoryData.MAX_CONTAINER_SLOTS; i++) {
                 drop(event, player, data.getContainer(kind, i));
             }
         }
-        data.clearGear();
-        data.clearContainers();
+        for (TacticalGearSlot gear : TacticalGearSlot.values()) {
+            if (gear != TacticalGearSlot.SPECIAL) data.setGear(gear, ItemStack.EMPTY);
+        }
+        for (var kind : cn.starfallplain.escapefromblockov.item.api.TacticalContainerLayout.Kind.values()) {
+            if (kind == cn.starfallplain.escapefromblockov.item.api.TacticalContainerLayout.Kind.SPECIAL) continue;
+            for (int i = 0; i < TacticalInventoryData.MAX_CONTAINER_SLOTS; i++) {
+                data.setContainer(kind, i, ItemStack.EMPTY);
+            }
+        }
     }
 
     private static void drop(LivingDropsEvent event, Player player, ItemStack stack) {

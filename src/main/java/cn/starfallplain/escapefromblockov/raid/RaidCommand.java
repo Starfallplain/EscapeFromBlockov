@@ -24,6 +24,10 @@ public final class RaidCommand {
                         .executes(ctx -> start(ctx.getSource(), List.of(ctx.getSource().getPlayerOrException())))
                         .then(Commands.argument("players", EntityArgument.players())
                                 .executes(ctx -> start(ctx.getSource(), EntityArgument.getPlayers(ctx, "players")))))
+                .then(Commands.literal("startformal").requires(RaidCommand::admin)
+                        .executes(ctx -> startFormal(ctx.getSource(), List.of(ctx.getSource().getPlayerOrException())))
+                        .then(Commands.argument("players", EntityArgument.players())
+                                .executes(ctx -> startFormal(ctx.getSource(), EntityArgument.getPlayers(ctx, "players")))))
                 .then(Commands.literal("list").requires(RaidCommand::admin)
                         .executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("stop").requires(RaidCommand::admin)
@@ -39,6 +43,15 @@ public final class RaidCommand {
 
     private static int start(CommandSourceStack source, Collection<ServerPlayer> players) {
         var result = RaidManager.get(source.getServer()).start(players);
+        if (result.id() == 0) source.sendFailure(Component.literal(result.message()));
+        else if (!(source.getEntity() instanceof ServerPlayer player) || !players.contains(player)) {
+            source.sendSuccess(() -> Component.literal(result.message()), false);
+        }
+        return result.id();
+    }
+
+    private static int startFormal(CommandSourceStack source, Collection<ServerPlayer> players) {
+        var result = RaidManager.get(source.getServer()).startFormal(players);
         if (result.id() == 0) source.sendFailure(Component.literal(result.message()));
         else if (!(source.getEntity() instanceof ServerPlayer player) || !players.contains(player)) {
             source.sendSuccess(() -> Component.literal(result.message()), false);

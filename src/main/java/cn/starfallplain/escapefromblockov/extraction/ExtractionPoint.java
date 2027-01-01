@@ -29,6 +29,7 @@ public final class ExtractionPoint {
     private ExtractionOutcome outcome = ExtractionOutcome.TELEPORT;
     private long cooldownTicks;
     private boolean oneShot;
+    private String requiredSpawnGroup;
 
     public ExtractionPoint(String id, BlockPos pos) {
         this.id = id;
@@ -82,6 +83,10 @@ public final class ExtractionPoint {
 
     public boolean oneShot() {
         return this.oneShot;
+    }
+
+    public String requiredSpawnGroup() {
+        return this.requiredSpawnGroup;
     }
 
     public ExtractionPoint position(BlockPos pos) {
@@ -151,6 +156,16 @@ public final class ExtractionPoint {
         return this;
     }
 
+    public ExtractionPoint requiredSpawnGroup(String group) {
+        this.requiredSpawnGroup = group == null || group.isBlank() ? null : group;
+        return this;
+    }
+
+    public boolean spawnGroupAllows(Player player) {
+        return this.requiredSpawnGroup == null || this.requiredSpawnGroup.equals(
+                cn.starfallplain.escapefromblockov.raid.RaidLedger.spawnGroup((net.minecraft.server.level.ServerPlayer) player));
+    }
+
     /** {@code true} when the global condition and the player allow-list both permit the player. */
     public boolean allows(Player player) {
         if (!this.condition.allows(player)) {
@@ -188,6 +203,7 @@ public final class ExtractionPoint {
         tag.putString("outcome", this.outcome.name());
         tag.putLong("cooldownTicks", this.cooldownTicks);
         tag.putBoolean("oneShot", this.oneShot);
+        if (this.requiredSpawnGroup != null) tag.putString("requiredSpawnGroup", this.requiredSpawnGroup);
 
         ListTag players = new ListTag();
         for (UUID player : this.allowedPlayers) {
@@ -209,6 +225,8 @@ public final class ExtractionPoint {
         point.outcome = outcomeFrom(tag.getString("outcome"));
         point.cooldownTicks = tag.getLong("cooldownTicks");
         point.oneShot = tag.getBoolean("oneShot");
+        point.requiredSpawnGroup = tag.contains("requiredSpawnGroup", Tag.TAG_STRING)
+                ? tag.getString("requiredSpawnGroup") : null;
 
         ListTag players = tag.getList("allowedPlayers", Tag.TAG_STRING);
         for (int i = 0; i < players.size(); i++) {

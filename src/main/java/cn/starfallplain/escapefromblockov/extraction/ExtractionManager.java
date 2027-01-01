@@ -62,25 +62,10 @@ public final class ExtractionManager extends SavedData {
     public ExtractionResult attempt(ServerLevel level, ServerPlayer player, String pointId,
                                     ExtractionWallet wallet, ExtractionLootSink sink,
                                     long gameTime, long dayTime) {
+        ExtractionResult check = validate(level, player, pointId, gameTime, dayTime);
+        if (!check.isSuccess()) return check;
         ExtractionPoint point = this.points.get(pointId);
-        if (point == null) {
-            return ExtractionResult.UNKNOWN_POINT;
-        }
-        if (!point.allows(player)) {
-            return ExtractionResult.CONDITION_REJECTED;
-        }
-        if (!point.isOpenAt(dayTime)) {
-            return ExtractionResult.NOT_OPEN;
-        }
-
         ExtractionUsage record = usageFor(pointId, player.getUUID());
-        if (point.oneShot() && record.consumed()) {
-            return ExtractionResult.ALREADY_USED;
-        }
-        if (point.cooldownTicks() > 0L && record.lastUsedGameTime() >= 0L
-                && gameTime - record.lastUsedGameTime() < point.cooldownTicks()) {
-            return ExtractionResult.ON_COOLDOWN;
-        }
 
         ExtractionWallet feeWallet = wallet != null ? wallet : ExtractionWallet.NO_COST;
         if (!feeWallet.charge(point.fee())) {
@@ -94,6 +79,26 @@ public final class ExtractionManager extends SavedData {
         setDirty();
 
         applyOutcome(level, player, point, sink);
+        return ExtractionResult.SUCCESS;
+    }
+
+    /** Validates every non-fee gate without mutating cooldowns, usage or the wallet. */
+    public ExtractionResult validate(ServerLevel level, ServerPlayer player, String pointId,
+                                     long gameTime, long dayTime) {
+        ExtractionPoint point = this.points.get(pointId);
+        if (point == null) return ExtractionResult.UNKNOWN_POINT;
+        if (point.condition() == ExtractionCondition.COOP && !point.condition().allows(player)) {
+            return ExtractionResult.COOP_NOT_MET;
+        }
+        if (!point.allows(player)) return ExtractionResult.CONDITION_REJECTED;
+        if (!point.spawnGroupAllows(player)) return ExtractionResult.WRONG_GROUP;
+        if (!point.isOpenAt(dayTime)) return ExtractionResult.NOT_OPEN;
+        ExtractionUsage record = usageFor(pointId, player.getUUID());
+        if (point.oneShot() && record.consumed()) return ExtractionResult.ALREADY_USED;
+        if (point.cooldownTicks() > 0L && record.lastUsedGameTime() >= 0L
+                && gameTime - record.lastUsedGameTime() < point.cooldownTicks()) {
+            return ExtractionResult.ON_COOLDOWN;
+        }
         return ExtractionResult.SUCCESS;
     }
 
@@ -116,6 +121,9 @@ public final class ExtractionManager extends SavedData {
                 }
                 ExtractionLootSink lootSink = sink != null ? sink : (p, items) -> {};
                 lootSink.accept(player, loot);
+            }
+            case NONE -> {
+                // The caller owns post-extraction travel/settlement.
             }
         }
     }

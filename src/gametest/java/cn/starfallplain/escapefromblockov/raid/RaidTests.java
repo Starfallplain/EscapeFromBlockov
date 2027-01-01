@@ -4,6 +4,10 @@ import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.dimension.DimensionApi;
 import cn.starfallplain.escapefromblockov.economy.EconomyApi;
 import cn.starfallplain.escapefromblockov.economy.trader.TraderApi;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionCondition;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionManager;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionPoint;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionResult;
 import cn.starfallplain.escapefromblockov.hideout.HideoutAttachments;
 import cn.starfallplain.escapefromblockov.warehouse.StashApi;
 import cn.starfallplain.escapefromblockov.warehouse.StashMenu;
@@ -200,5 +204,57 @@ public final class RaidTests {
             buf.release();
         }
         test.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 180, batch = "formal_raid")
+    public static void formalRaidConditionsAndSettlement(GameTestHelper test) {
+        var server = test.getLevel().getServer();
+        var manager = RaidManager.get(server);
+        var alpha = player(test.getLevel(), "formal-alpha");
+        var bravo = player(test.getLevel(), "formal-bravo");
+        var origin = alpha.position();
+        alpha.getInventory().setItem(0, new ItemStack(Items.EMERALD, 2));
+
+        var started = manager.startFormal(List.of(alpha, bravo));
+        test.assertTrue(started.id() > 0 && RaidLedger.activeFormal(alpha),
+                "formal raid starts and creates a persistent ledger");
+        var level = alpha.serverLevel();
+        test.assertTrue(level == bravo.serverLevel(), "formal teammates share the same dimension");
+        UUID raidId = RaidLedger.activeRaid(alpha);
+        ItemStack loot = new ItemStack(Items.GOLD_INGOT, 2);
+        RaidItemTags.markLoot(loot, raidId, "crate");
+        alpha.getInventory().setItem(1, loot);
+
+        var extractions = ExtractionManager.get(level);
+        extractions.register(new ExtractionPoint("beta_only", DemoYard.EXIT).requiredSpawnGroup("beta"));
+        extractions.register(new ExtractionPoint("coop_only", DemoYard.EXIT)
+                .condition(ExtractionCondition.COOP));
+        test.assertTrue(extractions.validate(level, alpha, "beta_only",
+                        level.getGameTime(), level.getDayTime()) == ExtractionResult.WRONG_GROUP,
+                "spawn group rejects an exit assigned to another group");
+        test.assertTrue(extractions.validate(level, alpha, "coop_only",
+                        level.getGameTime(), level.getDayTime()) == ExtractionResult.SUCCESS,
+                "coop exit works when another teammate is alive in the same raid");
+        test.assertTrue(manager.leave(bravo), "teammate can leave formal raid");
+        test.assertTrue(extractions.validate(level, alpha, "coop_only",
+                        level.getGameTime(), level.getDayTime()) == ExtractionResult.COOP_NOT_MET,
+                "after teammate leaves, coop exit is no longer available");
+
+        alpha.moveTo(DemoYard.EXIT, 0, 0);
+        test.runAfterDelay(115, () -> {
+            var receipt = RaidReport.latestReceipt(alpha);
+            test.assertTrue(receipt != null && receipt.formal()
+                            && receipt.outcome() == RaidLedger.Outcome.SUCCESS
+                            && receipt.netValue() == 400L,
+                    "formal extraction records a once-settled detailed report");
+            test.assertTrue(alpha.level() == test.getLevel() && alpha.position().distanceTo(origin) < 0.1,
+                    "formal success returns the player to preparation world");
+            test.assertTrue(alpha.getInventory().isEmpty()
+                            && (StashApi.countItem(alpha, Items.EMERALD)
+                            + StashApi.countItem(alpha, Items.GOLD_INGOT) >= 4),
+                    "formal extracted items are delivered to the stash");
+            for (var p : List.of(alpha, bravo)) disconnect(p);
+            test.succeed();
+        });
     }
 }

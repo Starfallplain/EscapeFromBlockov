@@ -1,6 +1,10 @@
 package cn.starfallplain.escapefromblockov.raid;
 
+import cn.starfallplain.escapefromblockov.economy.EconomyApi;
 import cn.starfallplain.escapefromblockov.extraction.ExtractionPoint;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionManager;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionOutcome;
+import cn.starfallplain.escapefromblockov.extraction.ExtractionResult;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -20,28 +24,42 @@ final class DemoRaid {
 
     private static final class Participant {
         final ServerPlayer player;
-        final net.minecraft.nbt.CompoundTag entry;
         final ServerBossEvent bar = new ServerBossEvent(Component.literal("沿白色箭头前往南门绿区，停留 5 秒"),
                 BossEvent.BossBarColor.BLUE, BossEvent.BossBarOverlay.PROGRESS);
         int held;
 
         Participant(ServerPlayer player) {
             this.player = player;
-            this.entry = RaidReport.manifest(player);
         }
     }
 
     final int id;
+    final UUID raidId = UUID.randomUUID();
     final ServerLevel level;
+    final boolean formal;
+    final String spawnGroup;
     private final ExtractionPoint gate;
     private final Map<UUID, Participant> players = new LinkedHashMap<>();
     private int elapsed;
     private int stopAt = LIMIT_TICKS;
 
     DemoRaid(int id, ServerLevel level) {
+        this(id, false, "default", level);
+    }
+
+    DemoRaid(int id, boolean formal, String spawnGroup, ServerLevel level) {
         this.id = id;
+        this.formal = formal;
+        this.spawnGroup = spawnGroup == null || spawnGroup.isBlank() ? "default" : spawnGroup;
         this.level = level;
-        this.gate = new DemoYard(level).build();
+        this.gate = new DemoYard(level)
+                .build(formal ? "south_gate_" + raidId : "south_gate")
+                .requiredSpawnGroup(this.spawnGroup)
+                .outcome(ExtractionOutcome.NONE);
+        if (formal) {
+            this.gate.oneShot(true);
+            ExtractionManager.get(level).register(this.gate);
+        }
     }
 
     boolean contains(ServerPlayer player) {
@@ -57,6 +75,7 @@ final class DemoRaid {
         BlockPos spawn = DemoYard.ENTRY.offset((slot + 2) % 5 - 2, 0, -(slot / 5));
         if (player.containerMenu != player.inventoryMenu) player.closeContainer();
         RaidReturn.remember(player);
+        RaidLedger.begin(player, raidId, id, formal, spawnGroup, level.getGameTime());
         Participant member = new Participant(player);
         players.put(player.getUUID(), member);
         player.teleportTo(level, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0, 0);
@@ -75,14 +94,18 @@ final class DemoRaid {
         // Keep the return marker in the player's save until the next login.
         Participant member = players.remove(player.getUUID());
         if (member != null) {
-            RaidReport.record(player, this, elapsed, player.isAlive() ? "断线" : "阵亡", member.entry);
+            if (!player.isAlive()) {
+                RaidLedger.settle(player, raidId, RaidLedger.Outcome.DEATH, formal, elapsed / 20);
+            } else {
+                RaidLedger.settle(player, raidId, RaidLedger.Outcome.DISCONNECT, formal, elapsed / 20);
+            }
             member.bar.removePlayer(player);
         }
     }
 
     boolean leave(ServerPlayer player) {
         if (!contains(player) || !player.isAlive() || player.serverLevel() != level) return false;
-        if (!finish(player, "退出", "已退出演示")) return false;
+        if (!finish(player, RaidLedger.Outcome.LEAVE, "已退出演示")) return false;
         players.remove(player.getUUID()).bar.removePlayer(player);
         return true;
     }
@@ -103,31 +126,44 @@ final class DemoRaid {
     private boolean tickPlayer(Participant member) {
         ServerPlayer player = member.player;
         if (player.hasDisconnected()) {
-            RaidReport.record(player, this, elapsed, "断线", member.entry);
+            RaidLedger.settle(player, raidId, RaidLedger.Outcome.DISCONNECT, formal, elapsed / 20);
             return true;
         }
         if (!player.isAlive() || player.serverLevel() != level) {
-            RaidReport.record(player, this, elapsed, player.isAlive() ? "离场" : "阵亡", member.entry);
+            if (!player.isAlive()) {
+                RaidLedger.settle(player, raidId, RaidLedger.Outcome.DEATH, formal, elapsed / 20);
+            } else if (formal) {
+                RaidLedger.settle(player, raidId, RaidLedger.Outcome.LEAVE, true, elapsed / 20);
+            }
             RaidReturn.forget(player);
             return true;
         }
         if (elapsed >= stopAt) {
-            return (elapsed - stopAt) % 20 == 0 && finish(player, stopAt == LIMIT_TICKS ? "超时" : "终止", "演示结束，已返回");
+            return (elapsed - stopAt) % 20 == 0
+                    && finish(player, stopAt == LIMIT_TICKS ? RaidLedger.Outcome.TIMEOUT : RaidLedger.Outcome.LEAVE,
+                    "演示结束，已返回");
         }
         if (player.getY() < DemoYard.ENTRY.getY() - 3) {
-            return finish(player, "越界", "已离开演示场地，自动返回");
+            return finish(player, RaidLedger.Outcome.LEAVE, "已离开演示场地，自动返回");
         }
 
         BlockPos feet = player.blockPosition();
         BlockPos center = gate.pos();
-        boolean inside = Math.abs(feet.getX() - center.getX()) <= DemoYard.RADIUS
+        boolean spatial = Math.abs(feet.getX() - center.getX()) <= DemoYard.RADIUS
                 && Math.abs(feet.getZ() - center.getZ()) <= DemoYard.RADIUS
-                && feet.getY() == center.getY() && gate.allows(player) && gate.isOpenAt(level.getDayTime());
+                && feet.getY() == center.getY();
+        ExtractionResult gateCheck = formal
+                ? ExtractionManager.get(level).validate(level, player, gate.id(),
+                level.getGameTime(), level.getDayTime())
+                : ExtractionResult.SUCCESS;
+        boolean inside = spatial && gateCheck.isSuccess();
         if (!inside) {
             boolean interrupted = member.held > 0;
             if (interrupted) {
                 hint(player, "已离开绿色区域，撤离中断", ChatFormatting.YELLOW);
                 member.held = 0;
+            } else if (spatial && formal && elapsed % 20 == 1) {
+                hint(player, "无法撤离：" + gateCheck.message(), ChatFormatting.YELLOW);
             }
             if (interrupted || elapsed % 20 == 1) {
                 int distance = (int) Math.ceil(Math.sqrt(feet.distSqr(center)));
@@ -145,7 +181,7 @@ final class DemoRaid {
         member.held++;
         if (member.held >= HOLD_TICKS) {
             member.held = 0;
-            return finish(player, "撤离", "撤离成功！物品已带回");
+            return finish(player, RaidLedger.Outcome.SUCCESS, "撤离成功！物品已带回");
         }
         if (member.held % 20 == 1) {
             member.bar.setColor(BossEvent.BossBarColor.GREEN);
@@ -159,14 +195,25 @@ final class DemoRaid {
         player.displayClientMessage(Component.literal(text).withStyle(color), true);
     }
 
-    private boolean finish(ServerPlayer player, String outcome, String message) {
+    private boolean finish(ServerPlayer player, RaidLedger.Outcome outcome, String message) {
         if (player.containerMenu != player.inventoryMenu) player.closeContainer();
+        if (outcome == RaidLedger.Outcome.SUCCESS && formal) {
+            ExtractionResult result = ExtractionManager.get(level).attempt(level, player, gate.id(),
+                    amount -> EconomyApi.spend(player, amount), null,
+                    level.getGameTime(), level.getDayTime());
+            if (!result.isSuccess()) {
+                hint(player, "无法撤离：" + result.message(), ChatFormatting.RED);
+                return false;
+            }
+        }
         if (!RaidReturn.restore(player)) {
             hint(player, "返回被阻止，请重试或联系管理员", ChatFormatting.RED);
             return false;
         }
-        RaidReport.record(player, this, elapsed, outcome, players.get(player.getUUID()).entry);
-        hint(player, message, ChatFormatting.GREEN);
+        RaidLedger.Settlement settlement = RaidLedger.settle(player, raidId, outcome, formal, elapsed / 20);
+        RaidReport.record(player, settlement);
+        hint(player, message + (outcome == RaidLedger.Outcome.SUCCESS && formal ? "（物资已送达仓库）" : ""),
+                ChatFormatting.GREEN);
         return true;
     }
 
