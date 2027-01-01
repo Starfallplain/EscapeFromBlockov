@@ -2,13 +2,16 @@ package cn.starfallplain.escapefromblockov.raid;
 
 import cn.starfallplain.escapefromblockov.extraction.ExtractionPoint;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.BossEvent;
 
 /** One live match. Only the server measures continuous time inside the marked area. */
 final class DemoRaid {
@@ -17,6 +20,8 @@ final class DemoRaid {
 
     private static final class Participant {
         final ServerPlayer player;
+        final ServerBossEvent bar = new ServerBossEvent(Component.literal("沿白色箭头前往南门绿区，停留 5 秒"),
+                BossEvent.BossBarColor.BLUE, BossEvent.BossBarOverlay.PROGRESS);
         int held;
 
         Participant(ServerPlayer player) {
@@ -48,7 +53,8 @@ final class DemoRaid {
         int slot = players.size() % 15;
         BlockPos spawn = DemoYard.ENTRY.offset((slot + 2) % 5 - 2, 0, -(slot / 5));
         RaidReturn.remember(player);
-        players.put(player.getUUID(), new Participant(player));
+        Participant member = new Participant(player);
+        players.put(player.getUUID(), member);
         player.teleportTo(level, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0, 0);
         if (player.serverLevel() != level) {
             players.remove(player.getUUID());
@@ -56,20 +62,21 @@ final class DemoRaid {
             return false;
         }
         player.fallDistance = 0;
-        player.sendSystemMessage(Component.literal("货场演示 #" + id + "  ·  沿白色箭头前进，在绿色区域停留 5 秒撤离。"
-                + "  /efbraid leave 可提前离开。").withStyle(ChatFormatting.AQUA));
+        member.bar.addPlayer(player);
+        hint(player, "/efbraid leave 可提前退出", ChatFormatting.AQUA);
         return true;
     }
 
     void logout(ServerPlayer player) {
         // Keep the return marker in the player's save until the next login.
-        players.remove(player.getUUID());
+        Participant member = players.remove(player.getUUID());
+        if (member != null) member.bar.removePlayer(player);
     }
 
     boolean leave(ServerPlayer player) {
         if (!contains(player) || !player.isAlive() || player.serverLevel() != level) return false;
         if (!finish(player, "已退出演示")) return false;
-        players.remove(player.getUUID());
+        players.remove(player.getUUID()).bar.removePlayer(player);
         return true;
     }
 
@@ -79,7 +86,11 @@ final class DemoRaid {
 
     void tick() {
         elapsed++;
-        players.values().removeIf(this::tickPlayer);
+        players.values().removeIf(member -> {
+            if (!tickPlayer(member)) return false;
+            member.bar.removePlayer(member.player);
+            return true;
+        });
     }
 
     private boolean tickPlayer(Participant member) {
@@ -102,12 +113,20 @@ final class DemoRaid {
                 && Math.abs(feet.getZ() - center.getZ()) <= DemoYard.RADIUS
                 && feet.getY() == center.getY() && gate.allows(player) && gate.isOpenAt(level.getDayTime());
         if (!inside) {
-            if (member.held > 0) {
+            boolean interrupted = member.held > 0;
+            if (interrupted) {
                 hint(player, "已离开绿色区域，撤离中断", ChatFormatting.YELLOW);
                 member.held = 0;
-            } else if (elapsed % 20 == 1) {
+            }
+            if (interrupted || elapsed % 20 == 1) {
                 int distance = (int) Math.ceil(Math.sqrt(feet.distSqr(center)));
-                hint(player, "南门撤离点  ·  " + distance + " m    剩余 " + secondsLeft() + " 秒", ChatFormatting.AQUA);
+                int seconds = secondsLeft();
+                String label = elapsed <= 100 ? "沿白色箭头前往南门绿区，停留 5 秒"
+                        : String.format(Locale.ROOT, "货场 #%d  ·  南门绿区 %d m  ·  剩余 %02d:%02d",
+                                id, distance, seconds / 60, seconds % 60);
+                member.bar.setColor(BossEvent.BossBarColor.BLUE);
+                member.bar.setName(Component.literal(label));
+                member.bar.setProgress(1.0F - (float) elapsed / LIMIT_TICKS);
             }
             return false;
         }
@@ -115,11 +134,13 @@ final class DemoRaid {
         member.held++;
         if (member.held >= HOLD_TICKS) {
             member.held = 0;
-            return finish(player, "撤离成功！已携带随身物品返回");
+            return finish(player, "撤离成功！物品已带回");
         }
         if (member.held % 20 == 1) {
-            hint(player, "正在撤离  ·  " + ((HOLD_TICKS - member.held + 19) / 20) + " 秒", ChatFormatting.GREEN);
+            member.bar.setColor(BossEvent.BossBarColor.GREEN);
+            member.bar.setName(Component.literal("正在撤离  ·  " + ((HOLD_TICKS - member.held + 19) / 20) + " 秒"));
         }
+        member.bar.setProgress((float) member.held / HOLD_TICKS);
         return false;
     }
 
@@ -133,7 +154,6 @@ final class DemoRaid {
             return false;
         }
         hint(player, message, ChatFormatting.GREEN);
-        player.sendSystemMessage(Component.literal("货场 #" + id + "  ·  " + message).withStyle(ChatFormatting.GREEN));
         return true;
     }
 

@@ -40,7 +40,9 @@ public final class RaidCommand {
     private static int start(CommandSourceStack source, Collection<ServerPlayer> players) {
         var result = RaidManager.get(source.getServer()).start(players);
         if (result.id() == 0) source.sendFailure(Component.literal(result.message()));
-        else source.sendSuccess(() -> Component.literal(result.message()), false);
+        else if (!(source.getEntity() instanceof ServerPlayer player) || !players.contains(player)) {
+            source.sendSuccess(() -> Component.literal(result.message()), false);
+        }
         return result.id();
     }
 
