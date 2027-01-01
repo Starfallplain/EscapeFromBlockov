@@ -10,11 +10,12 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -22,24 +23,31 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public class LootSearchHandler implements SearchStatusQuery {
-    private record SearchState(BlockPos pos, int ticksLeft) {}
+    private record SearchState(ResourceKey<Level> dimension, BlockPos pos, int ticksLeft) {}
 
     private static final Map<UUID, SearchState> SEARCHING = new HashMap<>();
     private static final int TOTAL_TICKS = 60;
 
     public static void startSearch(Player player, BlockPos pos) {
         UUID uuid = player.getUUID();
-        if (SEARCHING.containsKey(uuid)) return;
+        SearchState existing = SEARCHING.get(uuid);
+        if (existing != null && existing.dimension().equals(player.level().dimension())
+                && existing.pos().equals(pos)) return;
+        if (!(player.level().getBlockEntity(pos) instanceof LootCrateBlockEntity crate)) {
+            return;
+        }
+        if (!player.level().isClientSide && crate.isSearchReady(player.level().getGameTime())) {
+            if (player instanceof ServerPlayer serverPlayer) {
+                cn.starfallplain.escapefromblockov.loot.LootTransferMenu.open(serverPlayer, crate);
+            }
+            return;
+        }
+        int total = crate.beginSearch(player.level().getGameTime());
         if (player instanceof ServerPlayer serverPlayer) {
             PacketDistributor.sendToPlayer(serverPlayer,
-                    new SearchStatusPayload(true, TOTAL_TICKS, TOTAL_TICKS, pos.immutable()));
+                    new SearchStatusPayload(true, total, TOTAL_TICKS, pos.immutable()));
         }
-        if (player.level().getBlockEntity(pos) instanceof LootCrateBlockEntity crate
-                && !crate.isSearched() && crate.isEmpty()) {
-            LootPool.fillHardware(crate.inventory, player.getRandom(), player.level());
-            crate.markSearched();
-        }
-        SEARCHING.put(uuid, new SearchState(pos.immutable(), TOTAL_TICKS));
+        SEARCHING.put(uuid, new SearchState(player.level().dimension(), pos.immutable(), total));
         InteractionSound.play(player, SoundEvents.EXPERIENCE_ORB_PICKUP);
         player.displayClientMessage(Component.literal("搜索中..."), true);
     }
@@ -57,6 +65,11 @@ public class LootSearchHandler implements SearchStatusQuery {
         UUID uuid = player.getUUID();
         SearchState state = SEARCHING.get(uuid);
         if (state == null) return;
+        if (!player.level().dimension().equals(state.dimension())
+                || player.blockPosition().distSqr(state.pos()) > 36.0D) {
+            cancelSearch(player instanceof ServerPlayer serverPlayer ? serverPlayer : null, uuid, state);
+            return;
+        }
         int left = state.ticksLeft() - 1;
         if (left <= 0) {
             SEARCHING.remove(uuid);
@@ -67,34 +80,30 @@ public class LootSearchHandler implements SearchStatusQuery {
 
             BlockEntity blockEntity = player.level().getBlockEntity(state.pos());
             if (blockEntity instanceof LootCrateBlockEntity crate) {
-                boolean gotAny = false;
-                for (int i = 0; i < crate.inventory.getSlots(); i++) {
-                    ItemStack stack = crate.inventory.getStackInSlot(i);
-                    if (!stack.isEmpty()) {
-                        player.addItem(stack.copy());
-                        gotAny = true;
-                    }
-                }
-                crate.clearInventory();
                 if (player instanceof ServerPlayer serverPlayer) {
                     NeoForge.EVENT_BUS.post(new LootSearchCompleteEvent(serverPlayer, state.pos(), crate));
+                    cn.starfallplain.escapefromblockov.loot.LootTransferMenu.open(serverPlayer, crate);
                 }
-                if (gotAny) {
-                    InteractionSound.play(player, SoundEvents.ITEM_PICKUP);
-                    player.displayClientMessage(Component.literal("搜索完成"), false);
-                } else {
-                    InteractionSound.play(player, SoundEvents.ITEM_PICKUP, 0.5F);
-                    player.displayClientMessage(Component.literal("箱子是空的"), false);
-                }
+                InteractionSound.play(player, SoundEvents.ITEM_PICKUP, 0.5F);
+                player.displayClientMessage(Component.literal("搜索完成"), false);
             } else {
                 player.displayClientMessage(Component.literal("方块实体丢失"), false);
             }
         } else {
-            SEARCHING.put(uuid, new SearchState(state.pos(), left));
+            SEARCHING.put(uuid, new SearchState(state.dimension(), state.pos(), left));
             if (left % 10 == 0 && player instanceof ServerPlayer serverPlayer) {
                 PacketDistributor.sendToPlayer(serverPlayer,
                         new SearchStatusPayload(true, left, TOTAL_TICKS, state.pos()));
             }
+        }
+    }
+
+    private static void cancelSearch(ServerPlayer serverPlayer, UUID uuid, SearchState state) {
+        SEARCHING.remove(uuid);
+        if (serverPlayer != null) {
+            PacketDistributor.sendToPlayer(serverPlayer,
+                    new SearchStatusPayload(false, -1, TOTAL_TICKS, state.pos()));
+            serverPlayer.displayClientMessage(Component.literal("搜索中断"), true);
         }
     }
 

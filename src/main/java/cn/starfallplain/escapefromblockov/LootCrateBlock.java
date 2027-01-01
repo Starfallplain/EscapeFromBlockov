@@ -10,6 +10,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
@@ -37,10 +39,26 @@ public class LootCrateBlock extends BaseEntityBlock {
     }
 
     @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
+                                                                   BlockEntityType<T> type) {
+        if (level.isClientSide || type != ModBlockEntities.LOOT_CRATE.get()) return null;
+        return (lvl, pos, blockState, blockEntity) -> {
+            if (blockEntity instanceof LootCrateBlockEntity crate) crate.serverTick();
+        };
+    }
+
+    @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level,
                                               BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         if (!level.isClientSide) {
-            LootSearchHandler.startSearch(player, pos);
+            if (level.getBlockEntity(pos) instanceof LootCrateBlockEntity crate
+                    && crate.isSearchReady(level.getGameTime())) {
+                if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+                    cn.starfallplain.escapefromblockov.loot.LootTransferMenu.open(serverPlayer, crate);
+                }
+            } else {
+                LootSearchHandler.startSearch(player, pos);
+            }
         }
         return ItemInteractionResult.SUCCESS;
     }

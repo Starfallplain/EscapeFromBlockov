@@ -2,6 +2,7 @@ package cn.starfallplain.escapefromblockov.raid;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -26,7 +27,9 @@ public final class RaidSettlementEvents {
         RaidLedger.Settlement settlement = RaidLedger.settle(
                 player, raidId, RaidLedger.Outcome.DEATH, formal, seconds);
         event.getDrops().clear();
-        for (ItemStack stack : settlement.dropped()) {
+        boolean placed = RaidCorpse.place((net.minecraft.server.level.ServerLevel) player.level(),
+                player.blockPosition(), settlement.dropped());
+        if (!placed) for (ItemStack stack : settlement.dropped()) {
             event.getDrops().add(new ItemEntity(player.level(), player.getX(), player.getY(),
                     player.getZ(), stack.copy()));
         }

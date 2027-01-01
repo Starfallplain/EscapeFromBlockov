@@ -12,6 +12,10 @@ public class ModBlocks {
             ModBlockRegistryHelper.registerCustomBlock("loot_crate",
                     () -> new LootCrateBlock(BlockBehaviour.Properties.of().strength(2.0f)));
 
+    public static final DeferredBlock<LootCrateBlock> LOOT_CORPSE =
+            ModBlockRegistryHelper.registerCustomBlock("loot_corpse",
+                    () -> new LootCrateBlock(BlockBehaviour.Properties.of().strength(2.0f)));
+
     public static void register(IEventBus bus){
         BLOCKS.register(bus);
     }

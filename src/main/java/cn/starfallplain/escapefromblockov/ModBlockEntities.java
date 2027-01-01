@@ -12,7 +12,7 @@ public class ModBlockEntities {
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<LootCrateBlockEntity>> LOOT_CRATE =
             BLOCK_ENTITIES.register("loot_crate", () -> BlockEntityType.Builder
-                    .of(LootCrateBlockEntity::new, ModBlocks.LOOT_CRATE.get())
+                    .of(LootCrateBlockEntity::new, ModBlocks.LOOT_CRATE.get(), ModBlocks.LOOT_CORPSE.get())
                     .build(null));
 
     public static void register(IEventBus bus) {

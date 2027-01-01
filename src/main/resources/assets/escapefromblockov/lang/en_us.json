@@ -1,5 +1,6 @@
 {
     "block.escapefromblockov.loot_crate":  "Loot Crate",
+    "block.escapefromblockov.loot_corpse":  "Searchable Corpse",
     "command.escapefromblockov.efbhealth.all":  "all",
     "command.escapefromblockov.efbhealth.damage_part":  "Applied %1$s damage to %2$s.",
     "command.escapefromblockov.efbhealth.damage_part_lethal":  "Applied %1$s damage to %2$s (lethal).",
