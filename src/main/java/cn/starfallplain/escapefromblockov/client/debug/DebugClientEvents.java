@@ -33,7 +33,8 @@ public final class DebugClientEvents {
 
         long window = minecraft.getWindow().getWindow();
         boolean down = isAltDown(window) && GLFW.glfwGetKey(window, GLFW.GLFW_KEY_V) == GLFW.GLFW_PRESS;
-        if (down && !altVDown && minecraft.screen instanceof DebugMenuScreen) {
+        if (down && !altVDown && (minecraft.screen instanceof DebugMenuScreen
+                || minecraft.screen instanceof RaidAdminScreen)) {
             minecraft.screen.onClose();
         } else if (down && !altVDown && minecraft.screen instanceof ChatScreen) {
             // Do not steal Alt+V while the chat input is active.

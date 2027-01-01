@@ -173,6 +173,7 @@ public final class DebugMenuScreen extends Screen {
 
     private void buildToolButtons() {
         addActionGrid(new ActionSpec[]{
+                new ActionSpec("对局管理", () -> minecraft.setScreen(new RaidAdminScreen(this))),
                 new ActionSpec("打开/重开战术页", this::openTactical),
                 new ActionSpec("立即截图（含菜单）", () -> DebugCapture.captureUi(minecraft)),
                 new ActionSpec("3 秒后截图（返回界面）", this::captureAfterClosing),

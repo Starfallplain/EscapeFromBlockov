@@ -4,11 +4,14 @@ import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.dimension.DimensionApi;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.buffer.Unpooled;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -61,6 +64,9 @@ public final class RaidTests {
         test.assertTrue(keyA != keyB && teammate.level() == first.level(), "unique level per match");
         test.assertTrue(first.blockPosition().equals(DemoYard.ENTRY), "entry spawn");
         test.assertTrue(manager.list().size() == 2, "both raids visible");
+        var denied = new RaidNetwork.Query(0, 5).answer(first);
+        test.assertTrue(!denied.allowed() && denied.raids().isEmpty() && denied.total() == 0,
+                "regular players receive no raid details or counts");
         test.assertTrue(manager.start(List.of(first)).id() == 0, "no double entry");
 
         first.moveTo(DemoYard.EXIT, 0, 0);
@@ -111,5 +117,24 @@ public final class RaidTests {
             disconnect(rejoined);
             test.succeed();
         });
+    }
+
+    @GameTest(template = "empty")
+    public static void raidPageBoundsAndCodec(GameTestHelper test) {
+        var entries = IntStream.rangeClosed(1, 23).mapToObj(id -> new RaidManager.Summary(
+                id, test.getLevel().dimension().location(), 3, 1, 599)).toList();
+        var page = RaidNetwork.Page.slice(entries, Integer.MAX_VALUE, Integer.MAX_VALUE, true);
+        test.assertTrue(page.index() == 2 && page.pages() == 3 && page.raids().size() == 3
+                && page.raids().getLast().id() == 23, "last page is reachable and bounded");
+        test.assertTrue(RaidNetwork.Page.slice(entries, -1, 0, false).raids().size() == 1,
+                "invalid page sizes are clamped");
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), test.getLevel().registryAccess());
+        try {
+            RaidNetwork.Page.CODEC.encode(buf, page);
+            test.assertTrue(RaidNetwork.Page.CODEC.decode(buf).equals(page), "page survives network round trip");
+        } finally {
+            buf.release();
+        }
+        test.succeed();
     }
 }
