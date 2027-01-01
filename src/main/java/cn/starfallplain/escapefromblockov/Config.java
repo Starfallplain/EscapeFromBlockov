@@ -133,6 +133,15 @@ public class Config {
     public static final ModConfigSpec.DoubleValue FREE_LOOK_SENSITIVITY = BUILDER
             .comment("Free-look camera sensitivity multiplier relative to vanilla mouse speed (1.0 = vanilla).")
             .defineInRange("camera.freeLookSensitivity", 0.5D, 0.05D, 3.0D);
+    // ---------------------------------------------------------------- 音效
+
+    public static final ModConfigSpec.DoubleValue UI_CLICK_VOLUME = BUILDER
+            .comment("Volume multiplier for UI click sound.")
+            .defineInRange("sound.uiClickVolume", 1.5D, 0.0D, 5.0D);
+
+    public static final ModConfigSpec.DoubleValue UI_HOVER_VOLUME = BUILDER
+            .comment("Volume multiplier for UI hover sound.")
+            .defineInRange("sound.uiHoverVolume", 1.0D, 0.0D, 5.0D);
 
     static final ModConfigSpec SPEC = BUILDER.build();
 }

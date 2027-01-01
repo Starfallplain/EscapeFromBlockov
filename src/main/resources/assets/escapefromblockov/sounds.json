@@ -7,5 +7,17 @@
         "stream": true
       }
     ]
+  },
+  "ui_hover": {
+    "category": "master",
+    "sounds": [
+      { "name": "escapefromblockov:ui_hover" }
+    ]
+  },
+  "ui_click": {
+    "category": "master",
+    "sounds": [
+      { "name": "escapefromblockov:ui_click" }
+    ]
   }
 }

@@ -20,4 +20,13 @@ public class ModSounds {
     public static void register(IEventBus bus) {
         SOUNDS.register(bus);
     }
+    public static final DeferredHolder<SoundEvent, SoundEvent> UI_HOVER =
+            SOUNDS.register("ui_hover", () ->
+                    SoundEvent.createVariableRangeEvent(
+                            ResourceLocation.fromNamespaceAndPath(EscapeFromBlockov.MODID, "ui_hover")));
+
+    public static final DeferredHolder<SoundEvent, SoundEvent> UI_CLICK =
+            SOUNDS.register("ui_click", () ->
+                    SoundEvent.createVariableRangeEvent(
+                            ResourceLocation.fromNamespaceAndPath(EscapeFromBlockov.MODID, "ui_click")));
 }
