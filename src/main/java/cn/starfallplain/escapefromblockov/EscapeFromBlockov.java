@@ -1,6 +1,7 @@
 package cn.starfallplain.escapefromblockov;
 
 import cn.starfallplain.escapefromblockov.ModLootInterfaces.SearchStatusQuery;
+import cn.starfallplain.escapefromblockov.ModMusic.ModSounds;
 import cn.starfallplain.escapefromblockov.health.HealthAttachments;
 import cn.starfallplain.escapefromblockov.economy.EconomyAttachments;
 import cn.starfallplain.escapefromblockov.warehouse.StashAttachments;
@@ -55,6 +56,9 @@ public class EscapeFromBlockov {
 
         // 保留原本的配置文件注册，免得 Config 类报错
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        //注册音乐事件
+        ModSounds.register(modEventBus);
+
 
 
     }
