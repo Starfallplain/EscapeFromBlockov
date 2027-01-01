@@ -15,7 +15,7 @@ public final class TraderAttachments {
 
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerTraderState>> PLAYER_TRADER_STATE =
             ATTACHMENT_TYPES.register("player_trader_state",
-                    () -> AttachmentType.<CompoundTag, PlayerTraderState>serializable(PlayerTraderState::new).build());
+                    () -> AttachmentType.<CompoundTag, PlayerTraderState>serializable(PlayerTraderState::new).copyOnDeath().build());
 
     private TraderAttachments() {}
 

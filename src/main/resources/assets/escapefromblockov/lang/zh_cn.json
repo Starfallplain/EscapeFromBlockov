@@ -1,5 +1,6 @@
 {
     "block.escapefromblockov.loot_crate":  "搜刮箱",
+    "block.escapefromblockov.loot_corpse":  "可搜刮遗体",
     "command.escapefromblockov.efbhealth.all":  "全部",
     "command.escapefromblockov.efbhealth.damage_part":  "已对 %2$s 造成 %1$s 点伤害。",
     "command.escapefromblockov.efbhealth.damage_part_lethal":  "已对 %2$s 造成 %1$s 点伤害（致死）。",

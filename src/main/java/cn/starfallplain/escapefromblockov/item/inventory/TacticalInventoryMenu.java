@@ -10,6 +10,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -24,7 +25,7 @@ import org.jetbrains.annotations.Nullable;
  * through vanilla {@link AbstractContainerMenu} click handling and the predicates installed by
  * this menu.</p>
  */
-public final class TacticalInventoryMenu extends AbstractContainerMenu {
+public class TacticalInventoryMenu extends AbstractContainerMenu {
     public static final int EQUIPMENT_START = 0;
     public static final int EQUIPMENT_COUNT = 11;
 
@@ -89,7 +90,11 @@ public final class TacticalInventoryMenu extends AbstractContainerMenu {
     };
 
     public TacticalInventoryMenu(int containerId, Inventory playerInventory) {
-        super(TacticalInventoryMenus.TACTICAL_INVENTORY.get(), containerId);
+        this(TacticalInventoryMenus.TACTICAL_INVENTORY.get(), containerId, playerInventory);
+    }
+
+    protected TacticalInventoryMenu(MenuType<?> type, int containerId, Inventory playerInventory) {
+        super(type, containerId);
         this.playerInventory = playerInventory;
         Player player = playerInventory.player;
         this.clientSide = player.level().isClientSide;
@@ -123,7 +128,7 @@ public final class TacticalInventoryMenu extends AbstractContainerMenu {
      */
     public static boolean open(ServerPlayer player) {
         if (player.isDeadOrDying() || player.isSpectator()) return false;
-        if (player.containerMenu instanceof TacticalInventoryMenu) return true;
+        if (player.containerMenu.getClass() == TacticalInventoryMenu.class) return true;
         return player.openMenu(new SimpleMenuProvider(
                 (containerId, inventory, ignored) -> new TacticalInventoryMenu(containerId, inventory),
                 Component.translatable("container.crafting"))).isPresent();

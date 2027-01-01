@@ -5,6 +5,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 一期：按伤害类别做加权随机选择命中部位。
@@ -20,6 +21,10 @@ public final class HitLocationResolver {
     private HitLocationResolver() {}
 
     public static BodyPart resolve(Player player, DamageSource source) {
+        net.minecraft.world.entity.Entity direct = source.getDirectEntity();
+        if (direct != null && direct != source.getEntity()) {
+            return resolveImpact(player, direct.position(), false);
+        }
         DamageCategory category = DamageCategory.from(source);
         RandomSource random = player.getRandom();
         return switch (category) {
@@ -31,6 +36,26 @@ public final class HitLocationResolver {
             case FIRE -> pick(random, FIRE_WEIGHTS);
             case OTHER -> pickDefault(random);
         };
+    }
+
+    /**
+     * Resolves a projectile impact from its actual world position. Height bands identify head,
+     * thorax, stomach and legs; lateral offset at torso height identifies the left/right arm.
+     */
+    public static BodyPart resolveImpact(Player player, Vec3 impact, boolean headshot) {
+        if (headshot) return BodyPart.HEAD;
+        double height = Math.max(player.getBbHeight(), 0.001D);
+        double normalizedY = Math.clamp((impact.y - player.getY()) / height, 0.0D, 1.0D);
+        if (normalizedY >= 0.80D) return BodyPart.HEAD;
+
+        Vec3 forward = Vec3.directionFromRotation(0.0F, player.getYRot()).normalize();
+        Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
+        double lateral = impact.subtract(player.position()).dot(right);
+        BodyPart arm = lateral < 0.0D ? BodyPart.LEFT_ARM : BodyPart.RIGHT_ARM;
+        BodyPart leg = lateral < 0.0D ? BodyPart.LEFT_LEG : BodyPart.RIGHT_LEG;
+        if (normalizedY >= 0.58D) return Math.abs(lateral) > 0.18D ? arm : BodyPart.THORAX;
+        if (normalizedY >= 0.42D) return Math.abs(lateral) > 0.22D ? arm : BodyPart.STOMACH;
+        return leg;
     }
 
     private static BodyPart resolveEnvironmental(RandomSource random, DamageSource source) {

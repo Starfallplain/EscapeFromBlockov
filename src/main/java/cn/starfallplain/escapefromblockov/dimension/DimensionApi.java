@@ -1,5 +1,6 @@
 package cn.starfallplain.escapefromblockov.dimension;
 
+import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.mixin.MinecraftServerAccessor;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
@@ -9,12 +10,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.MappedRegistry;
-import net.minecraft.core.Registry;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -25,14 +26,20 @@ import net.minecraft.server.level.progress.ChunkProgressListener;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
+import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
 import net.minecraft.world.level.storage.DerivedLevelData;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.level.storage.WorldData;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.slf4j.Logger;
 
 /**
@@ -40,15 +47,21 @@ import org.slf4j.Logger;
  * {@link ResourceKey}. All mutating methods must be called on the server thread.
  *
  * <p>The API intentionally keeps dynamic dimensions "derived" from the overworld: they reuse
- * the overworld's {@code DimensionType} and {@code ChunkGenerator} and wrap the primary world
+ * the overworld's {@code DimensionType} and wrap the primary world
  * data in {@link DerivedLevelData}, so they share game time, game rules and difficulty and do
  * not persist their own {@code level.dat}.
  */
+@EventBusSubscriber(modid = EscapeFromBlockov.MODID)
 public final class DimensionApi {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    /** Keys created through this API. Value is {@code true} while the level is loaded. */
-    private static final Map<ResourceKey<Level>, Boolean> MANAGED = new ConcurrentHashMap<>();
+    // Retain ownership after unload so remove() can delete the same server's data later.
+    private static final Map<MinecraftServer, Set<ResourceKey<Level>>> MANAGED = new ConcurrentHashMap<>();
+
+    @SubscribeEvent
+    public static void stopped(ServerStoppedEvent event) {
+        MANAGED.remove(event.getServer());
+    }
 
     private static final ChunkProgressListener NOOP_PROGRESS_LISTENER = new ChunkProgressListener() {
         @Override
@@ -77,6 +90,15 @@ public final class DimensionApi {
      * {@link IllegalStateException} when the dimension already exists or the call is off-thread.
      */
     public static ServerLevel create(MinecraftServer server, ResourceKey<Level> key) {
+        return create(server, key, false);
+    }
+
+    /** A transient, structure-free level for a single match. Never add its key to level.dat. */
+    public static ServerLevel createVoid(MinecraftServer server, ResourceKey<Level> key) {
+        return create(server, key, true);
+    }
+
+    private static ServerLevel create(MinecraftServer server, ResourceKey<Level> key, boolean empty) {
         Objects.requireNonNull(server, "server");
         Objects.requireNonNull(key, "key");
         requireServerThread(server);
@@ -84,32 +106,34 @@ public final class DimensionApi {
 
         ServerLevel existing = server.getLevel(key);
         if (existing != null) {
-            if (MANAGED.containsKey(key)) {
+            if (!empty && managedKeys(server).contains(key)) {
                 return existing;
             }
             throw new IllegalStateException(
                     "Dimension already exists and is not managed by DimensionApi: " + key.location());
         }
 
-        MappedRegistry<LevelStem> registry = levelStemRegistry(server);
-        registry.unfreeze();
-
-        ResourceKey<LevelStem> stemKey = Registries.levelToLevelStem(key);
-        LevelStem stem = registry.get(stemKey);
-        if (stem == null) {
-            LevelStem overworld = registry.get(LevelStem.OVERWORLD);
-            if (overworld == null) {
-                throw new IllegalStateException("Overworld LevelStem is missing; cannot derive a dimension");
-            }
-            stem = new LevelStem(overworld.type(), overworld.generator());
-            Registry.register(registry, stemKey, stem);
-            LOGGER.info("Registered dynamic LevelStem {}", stemKey.location());
+        // ServerLevel only needs the stem instance. Registering each UUID would permanently
+        // grow the global worldgen registry and persist finished matches across restarts.
+        ServerLevel overworld = server.overworld();
+        var generator = overworld.getChunkSource().getGenerator();
+        if (empty) {
+            var biome = server.registryAccess().registryOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.THE_VOID);
+            var settings = new FlatLevelGeneratorSettings(Optional.of(HolderSet.direct()), biome, List.of());
+            settings.updateLayers();
+            generator = new FlatLevelSource(settings);
         }
-
+        LevelStem stem = new LevelStem(overworld.dimensionTypeRegistration(), generator);
         ServerLevel level = constructLevel(server, key, stem);
         ((MinecraftServerAccessor) server).escapefromblockov$levels().put(key, level);
-        NeoForge.EVENT_BUS.post(new LevelEvent.Load(level));
-        MANAGED.put(key, true);
+        server.markWorldsDirty();
+        MANAGED.computeIfAbsent(server, ignored -> ConcurrentHashMap.newKeySet()).add(key);
+        try {
+            NeoForge.EVENT_BUS.post(new LevelEvent.Load(level));
+        } catch (RuntimeException failure) {
+            unload(server, key);
+            throw failure;
+        }
         LOGGER.info("Created dynamic dimension {}", key.location());
         return level;
     }
@@ -127,15 +151,19 @@ public final class DimensionApi {
         return get(server, key) != null;
     }
 
-    /** Returns a snapshot of every key ever created through this API. */
+    private static Set<ResourceKey<Level>> managedKeys(MinecraftServer server) {
+        return MANAGED.getOrDefault(server, Set.of());
+    }
+
+    /** Snapshot across running servers, including unloaded keys pending removal. */
     public static Set<ResourceKey<Level>> managedKeys() {
-        return Set.copyOf(MANAGED.keySet());
+        return MANAGED.values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     /**
      * Safely unloads a dynamic dimension. Players inside are moved to the overworld before the
      * level is closed and removed from the server. Returns {@code false} when the key is not one
-     * created by this API, when it is already unloaded, or when closing the level fails.
+     * created by this API or when closing the level fails.
      */
     public static boolean unload(MinecraftServer server, ResourceKey<Level> key) {
         Objects.requireNonNull(server, "server");
@@ -144,14 +172,19 @@ public final class DimensionApi {
 
         ServerLevel level = server.getLevel(key);
         if (level == null) {
-            return MANAGED.containsKey(key);
+            return managedKeys(server).contains(key);
         }
-        if (!MANAGED.containsKey(key)) {
+        if (!managedKeys(server).contains(key)) {
             LOGGER.warn("Refusing to unload a dimension not managed by DimensionApi: {}", key.location());
             return false;
         }
 
         migratePlayersToOverworld(server, level);
+        if (!level.players().isEmpty()) {
+            LOGGER.warn("Players are still in {}, deferring unload", key.location());
+            return false;
+        }
+        NeoForge.EVENT_BUS.post(new LevelEvent.Unload(level));
         try {
             level.close();
         } catch (IOException e) {
@@ -159,17 +192,16 @@ public final class DimensionApi {
             return false;
         }
 
-        ((MinecraftServerAccessor) server).escapefromblockov$levels().remove(key);
-        NeoForge.EVENT_BUS.post(new LevelEvent.Unload(level));
-        MANAGED.put(key, false);
+        MinecraftServerAccessor access = (MinecraftServerAccessor) server;
+        access.escapefromblockov$levels().remove(key);
+        access.escapefromblockov$tickTimes().remove(key);
+        server.markWorldsDirty();
         LOGGER.info("Unloaded dynamic dimension {}", key.location());
         return true;
     }
 
     /**
-     * Unloads a dynamic dimension and best-effort deletes its on-disk data. The in-memory
-     * {@code LevelStem} entry is left in place (it cannot be removed from a live registry
-     * safely), which is reported in the returned note.
+     * Unloads a dynamic dimension and best-effort deletes its on-disk data.
      */
     public static RemoveResult remove(MinecraftServer server, ResourceKey<Level> key) {
         Objects.requireNonNull(server, "server");
@@ -180,11 +212,8 @@ public final class DimensionApi {
             return RemoveResult.failed("unload failed");
         }
         boolean dataDeleted = deleteDimensionData(server, key);
-        MANAGED.remove(key);
-        return new RemoveResult(
-                true,
-                dataDeleted,
-                "LevelStem entry remains in the in-memory LEVEL_STEM registry until the server restarts");
+        if (dataDeleted) managedKeys(server).remove(key);
+        return new RemoveResult(true, dataDeleted, dataDeleted ? null : "dimension files still in use");
     }
 
     private static ServerLevel constructLevel(MinecraftServer server, ResourceKey<Level> key, LevelStem stem) {
@@ -198,7 +227,7 @@ public final class DimensionApi {
 
         return new ServerLevel(
                 server,
-                java.util.concurrent.ForkJoinPool.commonPool(),
+                ((MinecraftServerAccessor) server).escapefromblockov$executor(),
                 storage,
                 levelData,
                 key,
@@ -217,11 +246,8 @@ public final class DimensionApi {
         double x = spawn.getX() + 0.5;
         double y = spawn.getY() + 0.5;
         double z = spawn.getZ() + 0.5;
-        for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
-            if (player.level() == closing) {
-                player.setRespawnPosition(Level.OVERWORLD, spawn, 0.0F, false, false);
-                player.teleportTo(overworld, x, y, z, player.getYRot(), player.getXRot());
-            }
+        for (ServerPlayer player : List.copyOf(closing.players())) {
+            player.teleportTo(overworld, x, y, z, player.getYRot(), player.getXRot());
         }
     }
 
@@ -249,16 +275,6 @@ public final class DimensionApi {
             LOGGER.error("Failed to delete dimension data at {}", dimPath, e);
             return false;
         }
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static MappedRegistry<LevelStem> levelStemRegistry(MinecraftServer server) {
-        Registry<LevelStem> registry = server.registryAccess().registryOrThrow(Registries.LEVEL_STEM);
-        if (!(registry instanceof MappedRegistry)) {
-            throw new IllegalStateException(
-                    "LEVEL_STEM registry is not a MappedRegistry; dynamic dimensions are unsupported here");
-        }
-        return (MappedRegistry<LevelStem>) registry;
     }
 
     private static void requireServerThread(MinecraftServer server) {

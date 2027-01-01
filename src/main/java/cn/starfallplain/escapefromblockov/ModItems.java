@@ -28,6 +28,9 @@ public class ModItems {
     public static final DeferredItem<BlockItem> LOOT_CRATE =
             ITEMS.registerSimpleBlockItem("loot_crate", ModBlocks.LOOT_CRATE);
 
+    public static final DeferredItem<BlockItem> LOOT_CORPSE =
+            ITEMS.registerSimpleBlockItem("loot_corpse", ModBlocks.LOOT_CORPSE);
+
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CREATIVE_TAB = CREATIVE_TABS.register("main",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.escapefromblockov"))

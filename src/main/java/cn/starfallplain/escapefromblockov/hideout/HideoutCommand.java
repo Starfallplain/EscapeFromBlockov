@@ -19,6 +19,7 @@ public final class HideoutCommand {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbhideout")
+                .requires(cn.starfallplain.escapefromblockov.raid.RaidManager::canPrepare)
                 .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                 .then(Commands.literal("upgrade")

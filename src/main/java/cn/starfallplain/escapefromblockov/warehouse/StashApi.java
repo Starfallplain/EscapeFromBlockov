@@ -5,8 +5,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Public stash API. The stash is server-authoritative and persisted with the player; there is no
- * client synchronization yet, so writes are intentionally local and cheap.
+ * The persistent stash belongs to the server. StashMenu synchronizes only the open container.
  */
 public final class StashApi {
     private StashApi() {}

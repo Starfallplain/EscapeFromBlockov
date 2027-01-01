@@ -1,18 +1,15 @@
 package cn.starfallplain.escapefromblockov.compat.tacz;
 
-import cn.starfallplain.escapefromblockov.item.inventory.TacticalEquipmentRules;
-import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.Item;
 import net.neoforged.fml.ModList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runtime detection and event bridge for Timeless and Classics Zero (TACZ).
  *
- * <p>No TACZ class is referenced, imported or linked here. Detection is by mod id only, and the
- * tactical-rule wiring scans the item registry by namespace. With TACZ absent every method is a
- * safe no-op and the game starts unchanged.</p>
+ * <p>Classification of a gun stack is delegated to {@link TaczWeaponAmmoAdapter}, which reads the
+ * stack's gun id and asks TaCZ's common gun index whether it is a pistol/SMG or a long gun. Keeping
+ * the bridge behind the adapter lets tests and tooling exercise this class without touching the
+ * inventory rules directly.</p>
  */
 public final class TaczCompat {
     public static final String MOD_ID = "tacz";
@@ -29,19 +26,14 @@ public final class TaczCompat {
         return ModList.get().isLoaded(MOD_ID);
     }
 
-    /** Registers TACZ guns as primary/secondary weapons in the tactical inventory. Idempotent. */
+    /**
+     * Marks the TaCZ adapter as active for tactical inventory checks. Per-stack classification is
+     * intentionally not cached on the item: all modern TaCZ guns share one registry item.
+     */
     public static void wireTacticalRules() {
         if (!available() || !WIRED.compareAndSet(false, true)) return;
-        for (Item item : BuiltInRegistries.ITEM) {
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
-            if (id == null || !MOD_ID.equalsIgnoreCase(id.getNamespace())) continue;
-            WeaponClass kind = TaczWeaponAmmoAdapter.classifyById(id.getNamespace(), id.getPath());
-            if (kind == WeaponClass.PRIMARY_WEAPON) {
-                TacticalEquipmentRules.registerPrimaryWeapon(item);
-            } else if (kind == WeaponClass.SECONDARY_WEAPON) {
-                TacticalEquipmentRules.registerSecondaryWeapon(item);
-            }
-        }
+        // TacticalEquipmentRules consults WeaponAmmoAdapters for each stack, so no item-level
+        // registration is needed. All TaCZ modern guns share the modern_kinetic_gun item.
     }
 
     /** Test/rollback hook: forgets that the rules were wired so a later pass can run again. */

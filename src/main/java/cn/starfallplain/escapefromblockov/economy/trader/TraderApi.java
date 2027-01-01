@@ -28,6 +28,7 @@ public final class TraderApi {
     }
 
     public static TradeResult buy(ServerPlayer player, String traderId, Item item, int count) {
+        if (cn.starfallplain.escapefromblockov.raid.RaidManager.inRaid(player)) return TradeResult.LOCKED;
         Trader trader = TraderRegistry.get(traderId);
         if (trader == null) {
             return TradeResult.UNKNOWN_TRADER;
@@ -42,7 +43,9 @@ public final class TraderApi {
         if (count <= 0) {
             return TradeResult.INVALID_COUNT;
         }
-        if (count > offer.getStock()) {
+        TraderStock stock = TraderStock.get(player.server);
+        int available = stock.available(trader, offer);
+        if (count > available) {
             return TradeResult.INSUFFICIENT_STOCK;
         }
 
@@ -59,7 +62,7 @@ public final class TraderApi {
             return TradeResult.STASH_FULL;
         }
 
-        offer.setStock(offer.getStock() - count);
+        stock.update(trader, offer, available - count);
         getState(player).gainLevel(traderId);
         NeoForge.EVENT_BUS.post(new TraderTradeEvent(player, trader, offer, item, count,
                 TraderTradeEvent.Kind.BUY));
@@ -67,6 +70,7 @@ public final class TraderApi {
     }
 
     public static TradeResult sell(ServerPlayer player, String traderId, Item item, int count) {
+        if (cn.starfallplain.escapefromblockov.raid.RaidManager.inRaid(player)) return TradeResult.LOCKED;
         Trader trader = TraderRegistry.get(traderId);
         if (trader == null) {
             return TradeResult.UNKNOWN_TRADER;
@@ -106,8 +110,10 @@ public final class TraderApi {
 
     public static void restock(String traderId) {
         Trader trader = TraderRegistry.get(traderId);
-        if (trader != null) {
-            trader.restock();
+        var server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (trader != null && server != null) {
+            var stock = TraderStock.get(server);
+            for (var offer : trader.offers()) stock.update(trader, offer, offer.getRestockAmount());
         }
     }
 

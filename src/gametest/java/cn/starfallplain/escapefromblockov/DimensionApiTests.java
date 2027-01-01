@@ -17,6 +17,27 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class DimensionApiTests {
     @GameTest(template = "empty")
+    public static void transientLevelsTickWithoutRegistryEntries(GameTestHelper test) {
+        MinecraftServer server = test.getLevel().getServer();
+        ResourceKey<Level> key = key("dimension_api_void_test");
+        var registry = server.registryAccess().registryOrThrow(Registries.LEVEL_STEM);
+        ServerLevel level = DimensionApi.createVoid(server, key);
+        test.runAfterDelay(3, () -> {
+            try {
+                test.assertTrue(server.getTickTime(key) != null, "new levels enter the world tick loop");
+                test.assertTrue(!registry.containsKey(key.location()), "no persistent worldgen registration");
+                test.assertTrue(level.isEmptyBlock(new net.minecraft.core.BlockPos(0, 1, 0)), "empty terrain");
+            } finally {
+                test.assertTrue(DimensionApi.remove(server, key).dataDeleted(), "temporary level removed");
+            }
+            test.runAfterDelay(2, () -> {
+                test.assertTrue(server.getTickTime(key) == null, "removed levels stop ticking");
+                test.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty")
     public static void createQueryUnload(GameTestHelper test) {
         MinecraftServer server = test.getLevel().getServer();
         ResourceKey<Level> key = key("dimension_api_create_test");

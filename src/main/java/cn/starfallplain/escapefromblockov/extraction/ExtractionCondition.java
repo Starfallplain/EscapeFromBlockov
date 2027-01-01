@@ -1,5 +1,7 @@
 package cn.starfallplain.escapefromblockov.extraction;
 
+import cn.starfallplain.escapefromblockov.raid.RaidManager;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -20,6 +22,13 @@ public enum ExtractionCondition {
         @Override
         public boolean allows(Player player) {
             return false;
+        }
+    },
+    COOP {
+        @Override
+        public boolean allows(Player player) {
+            return player instanceof ServerPlayer serverPlayer
+                    && RaidManager.aliveParticipants(serverPlayer) >= 2;
         }
     };
 

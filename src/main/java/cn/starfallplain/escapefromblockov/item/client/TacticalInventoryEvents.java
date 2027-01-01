@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.item.client;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.item.inventory.OpenTacticalInventoryPayload;
 import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenus;
+import cn.starfallplain.escapefromblockov.loot.LootTransferScreen;
 import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -55,6 +56,8 @@ public final class TacticalInventoryEvents {
         public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
             event.register(TacticalInventoryMenus.TACTICAL_INVENTORY.get(),
                     TacticalInventoryScreen::new);
+            event.register(TacticalInventoryMenus.STASH.get(), StashScreen::new);
+            event.register(TacticalInventoryMenus.LOOT_TRANSFER.get(), LootTransferScreen::new);
         }
     }
 }

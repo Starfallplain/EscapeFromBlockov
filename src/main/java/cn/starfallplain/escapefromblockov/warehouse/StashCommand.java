@@ -34,6 +34,8 @@ public final class StashCommand {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbstash")
+                .requires(cn.starfallplain.escapefromblockov.raid.RaidManager::canPrepare)
+                .executes(ctx -> StashMenu.open(ctx.getSource().getPlayerOrException()) ? 1 : 0)
                 .then(Commands.literal("list")
                         .executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("deposit")
@@ -44,6 +46,10 @@ public final class StashCommand {
                                         .executes(ctx -> withdraw(ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "item"),
                                                 IntegerArgumentType.getInteger(ctx, "count"))))))
+                .then(Commands.literal("pending")
+                        .executes(ctx -> pending(ctx.getSource())))
+                .then(Commands.literal("claim")
+                        .executes(ctx -> claim(ctx.getSource())))
                 .then(Commands.literal("clear")
                         .requires(source -> source.hasPermission(2))
                         .executes(ctx -> clear(ctx.getSource()))));
@@ -98,15 +104,14 @@ public final class StashCommand {
             source.sendFailure(Component.translatable(KEY_PREFIX + "unknown_item", itemId));
             return 0;
         }
-        ItemStack removed = StashApi.removeItem(player, item, count);
-        if (removed.isEmpty()) {
+        int taken = StashMenu.withdraw(player, item, count);
+        if (taken == 0) {
             source.sendFailure(Component.translatable(KEY_PREFIX + "withdraw_failed"));
             return 0;
         }
-        player.getInventory().add(removed);
         InteractionSound.play(player, SoundEvents.ITEM_PICKUP);
-        source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "withdraw_ok", removed.getHoverName(),
-                removed.getCount()), false);
+        source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "withdraw_ok", item.getDescription(),
+                taken), false);
         return 1;
     }
 
@@ -114,6 +119,33 @@ public final class StashCommand {
         ServerPlayer player = source.getPlayerOrException();
         StashApi.clear(player);
         source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "clear"), false);
+        return 1;
+    }
+
+    private static int pending(CommandSourceStack source) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        var items = PendingDeliveryApi.snapshot(player);
+        if (items.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("待领取队列为空"), false);
+            return 1;
+        }
+        source.sendSuccess(() -> Component.literal("待领取 " + PendingDeliveryApi.count(player)
+                + " 件，估值 " + PendingDeliveryApi.value(player) + " 卢布"), false);
+        for (ItemStack stack : items) {
+            source.sendSuccess(() -> Component.literal("  " + stack.getHoverName().getString()
+                    + " ×" + stack.getCount()), false);
+        }
+        return 1;
+    }
+
+    private static int claim(CommandSourceStack source) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        int moved = PendingDeliveryApi.claim(player);
+        if (moved == 0) {
+            source.sendFailure(Component.literal("仓库没有空间或队列为空"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("已从待领取队列入仓 " + moved + " 件"), false);
         return 1;
     }
 

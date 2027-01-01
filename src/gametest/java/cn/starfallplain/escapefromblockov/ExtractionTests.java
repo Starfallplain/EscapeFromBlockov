@@ -7,6 +7,7 @@ import cn.starfallplain.escapefromblockov.extraction.ExtractionOutcome;
 import cn.starfallplain.escapefromblockov.extraction.ExtractionPoint;
 import cn.starfallplain.escapefromblockov.extraction.ExtractionResult;
 import cn.starfallplain.escapefromblockov.extraction.ExtractionWallet;
+import cn.starfallplain.escapefromblockov.raid.RaidLedger;
 import com.mojang.authlib.GameProfile;
 import java.util.ArrayList;
 import java.util.List;
@@ -111,6 +112,37 @@ public final class ExtractionTests {
         test.assertTrue(manager.attempt(test.getLevel(), player, "paid",
                 wallet, null) == ExtractionResult.SUCCESS, "a funded fee succeeds");
         test.assertTrue(balance[0] == 70L, "a successful fee charges the exact amount");
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void formalGatesAndOneShotFeeAreAuthoritative(GameTestHelper test) {
+        FakePlayer player = player(test, "formal");
+        RaidLedger.begin(player, UUID.randomUUID(), 1, true, "alpha", 0L);
+        ExtractionManager manager = new ExtractionManager();
+        manager.register(new ExtractionPoint("beta", BlockPos.ZERO).requiredSpawnGroup("beta"));
+        manager.register(new ExtractionPoint("coop", BlockPos.ZERO).condition(ExtractionCondition.COOP));
+
+        test.assertTrue(manager.validate(test.getLevel(), player, "beta", 0L, 0L)
+                        == ExtractionResult.WRONG_GROUP,
+                "wrong spawn group is rejected with a specific reason");
+        test.assertTrue(manager.validate(test.getLevel(), player, "coop", 0L, 0L)
+                        == ExtractionResult.COOP_NOT_MET,
+                "coop gate rejects a player without a living teammate");
+
+        manager.register(new ExtractionPoint("once", BlockPos.ZERO).oneShot(true).fee(30L));
+        long[] balance = {100L};
+        ExtractionWallet wallet = amount -> {
+            if (balance[0] < amount) return false;
+            balance[0] -= amount;
+            return true;
+        };
+        test.assertTrue(manager.attempt(test.getLevel(), player, "once", wallet, null,
+                        1000L, 0L) == ExtractionResult.SUCCESS && balance[0] == 70L,
+                "one-shot formal fee is charged once");
+        test.assertTrue(manager.attempt(test.getLevel(), player, "once", wallet, null,
+                        1001L, 0L) == ExtractionResult.ALREADY_USED && balance[0] == 70L,
+                "repeating a consumed one-shot exit cannot charge twice");
         test.succeed();
     }
 

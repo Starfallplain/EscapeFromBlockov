@@ -15,7 +15,7 @@ public final class StashAttachments {
 
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerStash>> PLAYER_STASH =
             ATTACHMENT_TYPES.register("player_stash",
-                    () -> AttachmentType.<CompoundTag, PlayerStash>serializable(() -> new PlayerStash()).build());
+                    () -> AttachmentType.<CompoundTag, PlayerStash>serializable(PlayerStash::new).copyOnDeath().build());
 
     private StashAttachments() {}
 

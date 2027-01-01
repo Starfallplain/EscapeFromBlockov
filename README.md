@@ -2,6 +2,8 @@
 
 逃离塔科夫风格的 Minecraft 模组（NeoForge 1.21.1）。
 
+从主菜单选择 **PvE 本地行动** 或开发环境的 **PvP 调试服**，进入整备仓库后点击 **货场演示**。沿箭头走到南门绿区停留 5 秒。正式 PvP 从多人服务器列表进入。详见 [模式与分档](docs/modes.md)、[货场撤离与管理命令](docs/raid-demo.md) 和 [玩法 TODO](docs/gameplay-todo.md)。
+
 欢迎贡献模型、贴图、动画、代码和文档。只做美术也可以参与，项目成员会负责游戏内接入与验收。
 
 - **第一次用 GitHub 的美术**：[美术 GitHub 零基础协作指南](CONTRIBUTING_ART_GITHUB.md)（Fork、分支、Blockbench 插件安装、PR）
@@ -9,7 +11,7 @@
 - **代码贡献者**：[代码贡献指南](CONTRIBUTING_CODE.md)
 - **贡献总览**：[CONTRIBUTING.md](CONTRIBUTING.md)
 
-客户端和服务端都需安装 [GeckoLib 4.9.6（NeoForge 1.21.1）](https://modrinth.com/mod/geckolib/version/k7D9pAsm)。开发环境使用 JDK 21，刷新 Gradle 后会自动下载依赖。
+客户端和服务端都需安装 [GeckoLib 4.9.6（NeoForge 1.21.1）](https://modrinth.com/mod/geckolib/version/k7D9pAsm) 与 [TaCZ 1.2.0-hotfix2（NeoForge 1.21.1）](https://modrinth.com/mod/timeless-and-classics-zero/version/ynVt8gti)。开发环境使用 JDK 21，刷新 Gradle 后会自动下载依赖并随客户端、服务端启动；发布包不内嵌第三方模组。
 
 ## 基本信息
 

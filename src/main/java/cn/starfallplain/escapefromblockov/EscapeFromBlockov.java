@@ -45,6 +45,7 @@ public class EscapeFromBlockov {
         // 注册你自己的物品
         ModItems.register(modEventBus);
         ModBlocks.register(modEventBus);
+        ModEntities.register(modEventBus);
     //注册搜索时间机制LootSearchHandler
         NeoForge.EVENT_BUS.register(SEARCH_HANDLER);
 

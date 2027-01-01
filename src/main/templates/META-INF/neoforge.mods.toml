@@ -60,13 +60,13 @@ config="${mod_id}.mixins.json"
     ordering="AFTER"
     side="BOTH"
 
-# Optional Timeless and Classics Zero bridge. Detection is also performed at runtime, so this
-# declaration only documents the soft dependency and never blocks loading without the mod.
+# Timeless and Classics Zero supplies the firearm items and shooting behavior. Both sides need
+# the same version so gun data, attachments and ammunition stay synchronized.
 [[dependencies.${mod_id}]]
     modId="tacz"
-    type="optional"
-    versionRange="[0,)"
-    ordering="NONE"
+    type="required"
+    versionRange="[1.2.0-hotfix2,2)"
+    ordering="AFTER"
     side="BOTH"
 
 # The [[accessTransformers]] block allows you to declare where your AT file is.
