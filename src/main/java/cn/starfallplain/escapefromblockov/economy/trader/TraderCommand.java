@@ -24,6 +24,7 @@ public final class TraderCommand {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbtrader")
+                .requires(cn.starfallplain.escapefromblockov.raid.RaidManager::canPrepare)
                 .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("restock")
                         .requires(source -> source.hasPermission(2))

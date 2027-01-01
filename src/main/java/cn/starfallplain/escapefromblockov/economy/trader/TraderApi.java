@@ -28,6 +28,7 @@ public final class TraderApi {
     }
 
     public static TradeResult buy(ServerPlayer player, String traderId, Item item, int count) {
+        if (cn.starfallplain.escapefromblockov.raid.RaidManager.inRaid(player)) return TradeResult.LOCKED;
         Trader trader = TraderRegistry.get(traderId);
         if (trader == null) {
             return TradeResult.UNKNOWN_TRADER;
@@ -69,6 +70,7 @@ public final class TraderApi {
     }
 
     public static TradeResult sell(ServerPlayer player, String traderId, Item item, int count) {
+        if (cn.starfallplain.escapefromblockov.raid.RaidManager.inRaid(player)) return TradeResult.LOCKED;
         Trader trader = TraderRegistry.get(traderId);
         if (trader == null) {
             return TradeResult.UNKNOWN_TRADER;

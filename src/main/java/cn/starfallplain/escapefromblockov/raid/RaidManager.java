@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -46,6 +47,16 @@ public final class RaidManager {
 
     static boolean isAdmin(ServerPlayer player) {
         return player.hasPermissions(2) || player.server.isSingleplayerOwner(player.getGameProfile());
+    }
+
+    public static boolean inRaid(ServerPlayer player) {
+        RaidManager manager = INSTANCES.get(player.server);
+        return RaidReturn.pending(player) || manager != null && manager.matches.values().stream()
+                .anyMatch(raid -> raid.level == player.level());
+    }
+
+    public static boolean canPrepare(CommandSourceStack source) {
+        return !(source.getEntity() instanceof ServerPlayer player) || !inRaid(player);
     }
 
     List<Summary> list() {

@@ -24,6 +24,7 @@ public final class EconomyCommand {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbmoney")
+                .requires(cn.starfallplain.escapefromblockov.raid.RaidManager::canPrepare)
                 .then(Commands.literal("get")
                         .executes(ctx -> show(ctx.getSource(), ctx.getSource().getPlayerOrException()))
                         .then(Commands.argument("target", EntityArgument.player())

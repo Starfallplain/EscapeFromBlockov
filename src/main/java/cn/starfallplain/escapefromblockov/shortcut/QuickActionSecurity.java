@@ -21,7 +21,7 @@ public final class QuickActionSecurity {
     }
 
     public static boolean canOpenStash(ServerPlayer player) {
-        return alive(player);
+        return alive(player) && !cn.starfallplain.escapefromblockov.raid.RaidManager.inRaid(player);
     }
 
     /**

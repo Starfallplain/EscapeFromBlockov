@@ -34,6 +34,7 @@ public final class StashCommand {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbstash")
+                .requires(cn.starfallplain.escapefromblockov.raid.RaidManager::canPrepare)
                 .then(Commands.literal("list")
                         .executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("deposit")

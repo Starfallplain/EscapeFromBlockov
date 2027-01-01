@@ -52,6 +52,7 @@ final class DemoRaid {
     boolean enter(ServerPlayer player) {
         int slot = players.size() % 15;
         BlockPos spawn = DemoYard.ENTRY.offset((slot + 2) % 5 - 2, 0, -(slot / 5));
+        if (player.containerMenu != player.inventoryMenu) player.closeContainer();
         RaidReturn.remember(player);
         Participant member = new Participant(player);
         players.put(player.getUUID(), member);

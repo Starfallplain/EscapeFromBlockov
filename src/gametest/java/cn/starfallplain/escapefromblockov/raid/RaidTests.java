@@ -72,6 +72,10 @@ public final class RaidTests {
         test.assertTrue(!denied.allowed() && denied.raids().isEmpty() && denied.total() == 0,
                 "regular players receive no raid details or counts");
         test.assertTrue(manager.start(List.of(first)).id() == 0, "no double entry");
+        test.assertTrue(!cn.starfallplain.escapefromblockov.shortcut.QuickActionSecurity.canOpenStash(first)
+                && !RaidManager.canPrepare(first.createCommandSourceStack())
+                && TraderApi.buy(first, "fence", Items.IRON_INGOT, 1) == TraderApi.TradeResult.LOCKED,
+                "no stash, trade or preparation commands during a raid");
 
         first.moveTo(DemoYard.EXIT, 0, 0);
         test.runAfterDelay(25, () -> {
