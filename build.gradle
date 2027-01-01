@@ -37,7 +37,10 @@ repositories.clear()
 repositories {
     exclusiveContent {
         forRepository { maven { url = "https://api.modrinth.com/maven" } }
-        filter { includeModule("maven.modrinth", "geckolib") }
+        filter {
+            includeModule("maven.modrinth", "geckolib")
+            includeModule("maven.modrinth", "timeless-and-classics-zero")
+        }
     }
     maven {
         url = "https://libraries.minecraft.net/"
@@ -140,6 +143,9 @@ configurations {
 dependencies {
     // GeckoLib 4.9.6, NeoForge 1.21.1. Pin the loader-specific Modrinth version.
     implementation "maven.modrinth:geckolib:k7D9pAsm"
+    // TaCZ 1.2.0-hotfix2, NeoForge 1.21.1. The published mod still requires users to install
+    // TaCZ separately; this dependency supplies its API and loads it in every development run.
+    implementation "maven.modrinth:timeless-and-classics-zero:${tacz_version}"
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"

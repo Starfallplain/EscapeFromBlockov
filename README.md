@@ -11,7 +11,7 @@
 - **代码贡献者**：[代码贡献指南](CONTRIBUTING_CODE.md)
 - **贡献总览**：[CONTRIBUTING.md](CONTRIBUTING.md)
 
-客户端和服务端都需安装 [GeckoLib 4.9.6（NeoForge 1.21.1）](https://modrinth.com/mod/geckolib/version/k7D9pAsm)。开发环境使用 JDK 21，刷新 Gradle 后会自动下载依赖。
+客户端和服务端都需安装 [GeckoLib 4.9.6（NeoForge 1.21.1）](https://modrinth.com/mod/geckolib/version/k7D9pAsm) 与 [TaCZ 1.2.0-hotfix2（NeoForge 1.21.1）](https://modrinth.com/mod/timeless-and-classics-zero/version/ynVt8gti)。开发环境使用 JDK 21，刷新 Gradle 后会自动下载依赖并随客户端、服务端启动；发布包不内嵌第三方模组。
 
 ## 基本信息
 

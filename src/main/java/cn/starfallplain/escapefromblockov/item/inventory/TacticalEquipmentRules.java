@@ -1,6 +1,8 @@
 package cn.starfallplain.escapefromblockov.item.inventory;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
+import cn.starfallplain.escapefromblockov.compat.tacz.WeaponAmmoAdapters;
+import cn.starfallplain.escapefromblockov.compat.tacz.WeaponClass;
 import cn.starfallplain.escapefromblockov.item.api.TacticalContainerLayout;
 import java.util.Locale;
 import java.util.Set;
@@ -99,6 +101,8 @@ public final class TacticalEquipmentRules {
     }
 
     public static boolean acceptsPrimaryWeapon(ItemStack stack) {
+        WeaponClass classified = WeaponAmmoAdapters.classify(stack);
+        if (classified != WeaponClass.UNKNOWN) return classified == WeaponClass.PRIMARY_WEAPON;
         if (markedFor(stack, TacticalGearSlot.PRIMARY_WEAPON)
                 || stack.is(PRIMARY_WEAPON_TAG)
                 || PRIMARY_WEAPONS.contains(stack.getItem())) return true;
@@ -110,6 +114,8 @@ public final class TacticalEquipmentRules {
     }
 
     public static boolean acceptsSecondaryWeapon(ItemStack stack) {
+        WeaponClass classified = WeaponAmmoAdapters.classify(stack);
+        if (classified != WeaponClass.UNKNOWN) return classified == WeaponClass.SECONDARY_WEAPON;
         if (markedFor(stack, TacticalGearSlot.SECONDARY_WEAPON)
                 || stack.is(SECONDARY_WEAPON_TAG)
                 || SECONDARY_WEAPONS.contains(stack.getItem())) return true;

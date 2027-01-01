@@ -1,18 +1,18 @@
 package cn.starfallplain.escapefromblockov.compat.tacz;
 
 import java.util.Locale;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Default Timeless and Classics Zero (TACZ) adapter. It classifies by item registry id only, so it
- * never loads or links any TACZ class and remains safe when TACZ is absent.
+ * Timeless and Classics Zero (TACZ) adapter. Live stacks are classified through TaCZ's item
+ * interfaces and common gun index, while the id/type helpers remain pure for fast tests.
  */
 public final class TaczWeaponAmmoAdapter implements WeaponAmmoAdapter {
     public static final String NAME = "tacz";
 
     private static final String[] AMMO = {"ammo", "magazine", "bullet", "cartridge", "round"};
     private static final String[] ATTACHMENT = {
+            "attach",
             "grip", "scope", "sight", "stock", "muzzle", "suppressor", "silencer", "laser",
             "light", "foregrip", "mount", "barrel", "handguard", "receiver", "bolt", "trigger",
             "rail", "adapter", "keymod", "mlok", "plate", "case"
@@ -32,9 +32,7 @@ public final class TaczWeaponAmmoAdapter implements WeaponAmmoAdapter {
     @Override
     public WeaponClass classify(ItemStack stack) {
         if (!available() || stack.isEmpty()) return WeaponClass.UNKNOWN;
-        ResourceLocation id = stack.getItemHolder().unwrapKey().map(key -> key.location()).orElse(null);
-        if (id == null) return WeaponClass.UNKNOWN;
-        return classifyById(id.getNamespace(), id.getPath());
+        return TaczApiBridge.classify(stack);
     }
 
     /** Pure string classifier, kept static and registry-free for unit-style testing. */
@@ -42,9 +40,20 @@ public final class TaczWeaponAmmoAdapter implements WeaponAmmoAdapter {
         if (namespace == null || !TaczCompat.MOD_ID.equalsIgnoreCase(namespace)) return WeaponClass.UNKNOWN;
         if (path == null) return WeaponClass.UNKNOWN;
         String value = path.toLowerCase(Locale.ROOT);
-        if (containsAny(value, AMMO)) return WeaponClass.AMMO;
-        if (containsAny(value, ATTACHMENT)) return WeaponClass.UNKNOWN;
+        if (value.equals("ammo") || value.equals("ammo_box") || containsAny(value, AMMO)) return WeaponClass.AMMO;
+        if (value.equals("attachment") || containsAny(value, ATTACHMENT)) return WeaponClass.UNKNOWN;
         if (containsAny(value, SECONDARY)) return WeaponClass.SECONDARY_WEAPON;
+        return WeaponClass.PRIMARY_WEAPON;
+    }
+
+    /** TaCZ indexes each gun definition with a type such as rifle, pistol, smg or sniper. */
+    public static WeaponClass classifyGunType(String type) {
+        if (type == null || type.isBlank()) return WeaponClass.UNKNOWN;
+        String value = type.toLowerCase(Locale.ROOT);
+        if (value.contains("pistol") || value.contains("handgun") || value.contains("revolver")
+                || value.contains("smg") || value.contains("pdw")) {
+            return WeaponClass.SECONDARY_WEAPON;
+        }
         return WeaponClass.PRIMARY_WEAPON;
     }
 
