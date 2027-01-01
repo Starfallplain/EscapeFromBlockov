@@ -261,8 +261,8 @@ public final class DebugMenuScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
         int panelRight = panelLeft + panelWidth;
         int panelBottom = panelTop + panelHeight;
         graphics.fill(panelLeft - 1, panelTop - 1, panelRight + 1, panelBottom + 1, 0xD80A0D12);
@@ -283,7 +283,6 @@ public final class DebugMenuScreen extends Screen {
                 case TOOLS -> renderToolDetails(graphics, textX, contentTop, textWidth);
             }
         }
-        super.render(graphics, mouseX, mouseY, partialTick);
     }
 
     private void renderOverview(GuiGraphics graphics, int x, int y, int maxWidth) {
@@ -377,7 +376,7 @@ public final class DebugMenuScreen extends Screen {
 
     private String windowSummary() {
         return String.format(Locale.ROOT,
-                "窗口 %d×%d   GUI缩放 %d   逻辑画面 %d×%d",
+                "窗口 %d×%d   GUI缩放 %.1f   逻辑画面 %d×%d",
                 minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight(),
                 minecraft.getWindow().getGuiScale(), width, height);
     }
