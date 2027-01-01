@@ -1,0 +1,115 @@
+package cn.starfallplain.escapefromblockov.raid;
+
+import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
+import cn.starfallplain.escapefromblockov.dimension.DimensionApi;
+import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(EscapeFromBlockov.MODID)
+@PrefixGameTestTemplate(false)
+public final class RaidTests {
+    // Like GameTestHelper.makeMockServerPlayerInLevel, with the NeoForge attachment channels enabled.
+    private static ServerPlayer player(ServerLevel level, String name) {
+        return connect(level, new GameProfile(UUID.randomUUID(), name));
+    }
+
+    private static ServerPlayer connect(ServerLevel level, GameProfile profile) {
+        var player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, player,
+                CommonListenerCookie.createInitial(profile, false));
+        return player;
+    }
+
+    private static void disconnect(ServerPlayer player) {
+        player.server.getPlayerList().remove(player);
+        ((EmbeddedChannel) player.connection.getConnection().channel()).finishAndReleaseAll();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 220)
+    public static void concurrentMatchesAndContinuousExit(GameTestHelper test) {
+        var server = test.getLevel().getServer();
+        var manager = RaidManager.get(server);
+        var first = player(test.getLevel(), "alpha");
+        var second = player(test.getLevel(), "bravo");
+        var teammate = player(test.getLevel(), "charlie");
+        var origin = first.position();
+        first.getInventory().setItem(0, new ItemStack(Items.EMERALD, 3));
+
+        var a = manager.start(List.of(first, teammate));
+        var b = manager.start(List.of(second));
+        test.assertTrue(a.id() > 0 && b.id() > 0 && a.id() != b.id(), "two matches start");
+        var keyA = first.level().dimension();
+        var keyB = second.level().dimension();
+        test.assertTrue(keyA != keyB && teammate.level() == first.level(), "unique level per match");
+        test.assertTrue(first.blockPosition().equals(DemoYard.ENTRY), "entry spawn");
+        test.assertTrue(manager.list().size() == 2, "both raids visible");
+        test.assertTrue(manager.start(List.of(first)).id() == 0, "no double entry");
+
+        first.moveTo(DemoYard.EXIT, 0, 0);
+        test.runAfterDelay(25, () -> {
+            test.assertTrue(manager.list().getFirst().extracting() == 1, "exit timer active");
+            first.moveTo(DemoYard.ENTRY, 0, 0);
+            test.assertTrue(manager.stop(b.id()), "stop one match");
+        });
+        test.runAfterDelay(30, () -> {
+            test.assertTrue(manager.list().size() == 1 && manager.list().getFirst().extracting() == 0,
+                    "leaving the pad resets the countdown");
+            test.assertTrue(second.level() == test.getLevel() && server.getLevel(keyB) == null,
+                    "stopping returns participants and removes the right dimension");
+            first.moveTo(DemoYard.EXIT, 0, 0);
+        });
+        test.runAfterDelay(120, () ->
+                test.assertTrue(first.level().dimension() == keyA, "interrupted time does not count"));
+        test.runAfterDelay(135, () -> {
+            test.assertTrue(first.level() == test.getLevel() && first.position().distanceTo(origin) < 0.1,
+                    "continuous extraction returns player to original position");
+            test.assertTrue(first.getInventory().getItem(0).getCount() == 3, "extraction preserves inventory");
+            test.assertTrue(!RaidReturn.pending(first) && !manager.leave(first), "return exactly once");
+            test.assertTrue(manager.list().getFirst().players() == 1, "teammate can stay");
+            test.assertTrue(manager.leave(teammate), "leave works");
+        });
+        test.runAfterDelay(140, () -> {
+            test.assertTrue(manager.list().isEmpty() && server.getLevel(keyA) == null
+                    && !DimensionApi.managedKeys().contains(keyA), "last exit disposes the level");
+            for (var player : List.of(first, second, teammate)) disconnect(player);
+            test.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "raid_logout")
+    public static void reconnectAfterDisposal(GameTestHelper test) {
+        var level = test.getLevel();
+        var manager = RaidManager.get(level.getServer());
+        var player = player(level, "delta");
+        var origin = player.position();
+        test.assertTrue(manager.start(List.of(player)).id() > 0, "start before logout");
+        var key = player.level().dimension();
+        disconnect(player);
+        test.runAfterDelay(5, () -> {
+            test.assertTrue(level.getServer().getLevel(key) == null, "logout disposes the last player's raid");
+            var rejoined = connect(level, player.getGameProfile());
+            test.assertTrue(rejoined.level() == level && rejoined.position().distanceTo(origin) < 0.1
+                    && !RaidReturn.pending(rejoined), "reconnect recovers saved return point");
+            disconnect(rejoined);
+            test.succeed();
+        });
+    }
+}
