@@ -1,6 +1,5 @@
 package cn.starfallplain.escapefromblockov;
 
-import cn.starfallplain.escapefromblockov.shortcut.QuickActionExecutor;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionSecurity;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionType;
 import com.mojang.authlib.GameProfile;
@@ -59,20 +58,6 @@ public final class QuickActionTests {
         test.assertTrue(QuickActionSecurity.resolveMedicalSlot(player) == Inventory.SLOT_OFFHAND,
                 "offhand medical resolves to the offhand slot");
         test.assertTrue(QuickActionSecurity.canUseMedical(player), "offhand medical can be used");
-        test.succeed();
-    }
-
-    @GameTest(template = "empty")
-    public static void stashEntryAndRejection(GameTestHelper test) {
-        FakePlayer player = player(test, "stash");
-        test.assertTrue(QuickActionExecutor.execute(player, QuickActionType.OPEN_STASH),
-                "open stash executes for an alive player");
-        test.assertTrue(!QuickActionExecutor.execute(player, QuickActionType.USE_MEDICAL),
-                "use medical is rejected without a medical item");
-
-        player.setHealth(0.0F);
-        test.assertTrue(!QuickActionExecutor.execute(player, QuickActionType.OPEN_STASH),
-                "dead player cannot open stash");
         test.succeed();
     }
 

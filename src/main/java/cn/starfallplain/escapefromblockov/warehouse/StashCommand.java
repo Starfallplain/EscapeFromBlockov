@@ -35,6 +35,7 @@ public final class StashCommand {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("efbstash")
                 .requires(cn.starfallplain.escapefromblockov.raid.RaidManager::canPrepare)
+                .executes(ctx -> StashMenu.open(ctx.getSource().getPlayerOrException()) ? 1 : 0)
                 .then(Commands.literal("list")
                         .executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("deposit")
@@ -99,15 +100,14 @@ public final class StashCommand {
             source.sendFailure(Component.translatable(KEY_PREFIX + "unknown_item", itemId));
             return 0;
         }
-        ItemStack removed = StashApi.removeItem(player, item, count);
-        if (removed.isEmpty()) {
+        int taken = StashMenu.withdraw(player, item, count);
+        if (taken == 0) {
             source.sendFailure(Component.translatable(KEY_PREFIX + "withdraw_failed"));
             return 0;
         }
-        player.getInventory().add(removed);
         InteractionSound.play(player, SoundEvents.ITEM_PICKUP);
-        source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "withdraw_ok", removed.getHoverName(),
-                removed.getCount()), false);
+        source.sendSuccess(() -> Component.translatable(KEY_PREFIX + "withdraw_ok", item.getDescription(),
+                taken), false);
         return 1;
     }
 

@@ -6,6 +6,9 @@ import cn.starfallplain.escapefromblockov.economy.EconomyApi;
 import cn.starfallplain.escapefromblockov.economy.trader.TraderApi;
 import cn.starfallplain.escapefromblockov.hideout.HideoutAttachments;
 import cn.starfallplain.escapefromblockov.warehouse.StashApi;
+import cn.starfallplain.escapefromblockov.warehouse.StashMenu;
+import cn.starfallplain.escapefromblockov.shortcut.QuickActionExecutor;
+import cn.starfallplain.escapefromblockov.shortcut.QuickActionType;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.buffer.Unpooled;
@@ -106,6 +109,37 @@ public final class RaidTests {
             for (var player : List.of(first, second, teammate)) disconnect(player);
             test.succeed();
         });
+    }
+
+    // FakePlayer.openMenu always returns empty, so exercise the real network-backed menu here.
+    @GameTest(template = "empty", batch = "stash")
+    public static void stashEntryAndRejection(GameTestHelper test) {
+        var player = player(test.getLevel(), "stash");
+        try {
+            StashApi.addItem(player, new ItemStack(Items.EMERALD, 23));
+            test.assertTrue(QuickActionExecutor.execute(player, QuickActionType.OPEN_STASH)
+                    && player.containerMenu instanceof StashMenu, "open the authoritative stash");
+            var menu = (StashMenu) player.containerMenu;
+            test.assertTrue(!QuickActionExecutor.execute(player, QuickActionType.USE_MEDICAL),
+                    "use medical is rejected without a medical item");
+            menu.quickMoveStack(player, StashMenu.START);
+            test.assertTrue(StashApi.isEmpty(player) && player.getInventory().countItem(Items.EMERALD) == 23,
+                    "withdraw once");
+            menu.quickMoveStack(player, StashMenu.MAIN_INVENTORY_START);
+            menu.quickMoveStack(player, StashMenu.MAIN_INVENTORY_START);
+            test.assertTrue(StashApi.countItem(player, Items.EMERALD) == 23
+                    && player.getInventory().countItem(Items.EMERALD) == 0, "double deposit cannot duplicate");
+            for (int i = 0; i < 36; i++) player.getInventory().setItem(i, new ItemStack(Items.STONE, 64));
+            menu.quickMoveStack(player, StashMenu.START);
+            test.assertTrue(StashApi.countItem(player, Items.EMERALD) == 23, "full inventory retains items");
+            player.closeContainer();
+            player.setHealth(0.0F);
+            test.assertTrue(!QuickActionExecutor.execute(player, QuickActionType.OPEN_STASH),
+                    "dead player cannot open stash");
+        } finally {
+            disconnect(player);
+        }
+        test.succeed();
     }
 
     @GameTest(template = "empty", batch = "profile")

@@ -2,7 +2,7 @@ package cn.starfallplain.escapefromblockov.shortcut;
 
 import cn.starfallplain.escapefromblockov.item.api.ItemUseApi;
 import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenu;
-import cn.starfallplain.escapefromblockov.warehouse.StashApi;
+import cn.starfallplain.escapefromblockov.warehouse.StashMenu;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -18,7 +18,7 @@ public final class QuickActionExecutor {
         return switch (action) {
             case OPEN_TACTICAL -> TacticalInventoryMenu.open(player);
             case USE_MEDICAL -> useMedical(player);
-            case OPEN_STASH -> openStash(player);
+            case OPEN_STASH -> StashMenu.open(player);
         };
     }
 
@@ -28,11 +28,4 @@ public final class QuickActionExecutor {
         return ItemUseApi.begin(player, slot, "");
     }
 
-    private static boolean openStash(ServerPlayer player) {
-        // Materializes/validates the persistent stash attachment. The visual stash screen is a
-        // separate UI deliverable; this keeps the keybinding and server-side security wiring ready
-        // without touching screen layout now.
-        StashApi.get(player);
-        return true;
-    }
 }

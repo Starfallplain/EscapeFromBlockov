@@ -7,6 +7,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.Container;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
@@ -15,7 +18,7 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
  * player, and kept server-authoritative. The capacity list is padded with empty stacks so slot
  * indexes stay stable for a future grid UI.
  */
-public final class PlayerStash implements INBTSerializable<CompoundTag> {
+public final class PlayerStash implements INBTSerializable<CompoundTag>, Container {
     public static final int DEFAULT_CAPACITY = 48;
 
     private final List<ItemStack> items = new ArrayList<>();
@@ -40,6 +43,23 @@ public final class PlayerStash implements INBTSerializable<CompoundTag> {
 
     public ItemStack getSlot(int index) {
         return index >= 0 && index < this.items.size() ? this.items.get(index) : ItemStack.EMPTY;
+    }
+
+    @Override public int getContainerSize() { return getSlots(); }
+    @Override public ItemStack getItem(int index) { return getSlot(index); }
+    @Override public void setItem(int index, ItemStack stack) { items.set(index, stack); }
+    @Override public void clearContent() { clear(); }
+    @Override public void setChanged() {} // Saved as part of the player's attachment.
+    @Override public boolean stillValid(Player player) { return StashApi.get(player) == this; }
+
+    @Override
+    public ItemStack removeItem(int index, int count) {
+        return ContainerHelper.removeItem(items, index, count);
+    }
+
+    @Override
+    public ItemStack removeItemNoUpdate(int index) {
+        return ContainerHelper.takeItem(items, index);
     }
 
     public void setSlot(int index, ItemStack stack) {

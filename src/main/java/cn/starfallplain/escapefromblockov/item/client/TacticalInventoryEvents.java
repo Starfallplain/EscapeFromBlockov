@@ -55,6 +55,7 @@ public final class TacticalInventoryEvents {
         public static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
             event.register(TacticalInventoryMenus.TACTICAL_INVENTORY.get(),
                     TacticalInventoryScreen::new);
+            event.register(TacticalInventoryMenus.STASH.get(), StashScreen::new);
         }
     }
 }
