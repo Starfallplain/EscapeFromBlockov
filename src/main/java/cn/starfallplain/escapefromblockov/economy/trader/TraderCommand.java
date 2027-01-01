@@ -26,6 +26,7 @@ public final class TraderCommand {
         event.getDispatcher().register(Commands.literal("efbtrader")
                 .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("restock")
+                        .requires(source -> source.hasPermission(2))
                         .then(Commands.argument("trader", StringArgumentType.word())
                                 .executes(ctx -> restock(ctx.getSource(),
                                         StringArgumentType.getString(ctx, "trader")))))
@@ -55,7 +56,7 @@ public final class TraderCommand {
             for (TradeOffer offer : trader.offers()) {
                 source.sendSuccess(() -> Component.literal("  " + offer.getItem()
                         + " buy=" + offer.getBuyPrice() + " sell=" + offer.getSellPrice()
-                        + " stock=" + offer.getStock()), false);
+                        + " stock=" + TraderStock.get(source.getServer()).available(trader, offer)), false);
             }
             count++;
         }

@@ -15,7 +15,7 @@ public final class HideoutAttachments {
 
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerHideout>> PLAYER_HIDEOUT =
             ATTACHMENT_TYPES.register("player_hideout",
-                    () -> AttachmentType.<CompoundTag, PlayerHideout>serializable(PlayerHideout::new).build());
+                    () -> AttachmentType.<CompoundTag, PlayerHideout>serializable(PlayerHideout::new).copyOnDeath().build());
 
     private HideoutAttachments() {}
 

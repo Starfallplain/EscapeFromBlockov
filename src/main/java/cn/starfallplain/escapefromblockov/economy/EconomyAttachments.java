@@ -16,6 +16,7 @@ public final class EconomyAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerWallet>> PLAYER_WALLET =
             ATTACHMENT_TYPES.register("player_wallet",
                     () -> AttachmentType.<CompoundTag, PlayerWallet>serializable(() -> new PlayerWallet())
+                            .copyOnDeath()
                             .sync(PlayerWallet.STREAM_CODEC)
                             .build());
 

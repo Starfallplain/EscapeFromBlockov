@@ -2,6 +2,10 @@ package cn.starfallplain.escapefromblockov.raid;
 
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.dimension.DimensionApi;
+import cn.starfallplain.escapefromblockov.economy.EconomyApi;
+import cn.starfallplain.escapefromblockov.economy.trader.TraderApi;
+import cn.starfallplain.escapefromblockov.hideout.HideoutAttachments;
+import cn.starfallplain.escapefromblockov.warehouse.StashApi;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.buffer.Unpooled;
@@ -98,6 +102,25 @@ public final class RaidTests {
             for (var player : List.of(first, second, teammate)) disconnect(player);
             test.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "profile")
+    public static void profileSurvivesRespawn(GameTestHelper test) {
+        var player = player(test.getLevel(), "profile");
+        EconomyApi.setBalance(player, 520);
+        TraderApi.getState(player).setLevel("fence", 3);
+        player.getData(HideoutAttachments.PLAYER_HIDEOUT).setLevel("workbench", 2);
+        StashApi.addItem(player, new ItemStack(Items.EMERALD, 12));
+        var revived = player.server.getPlayerList().respawn(player, false,
+                net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+        try {
+            test.assertTrue(EconomyApi.getBalance(revived) == 520 && TraderApi.getLevel(revived, "fence") == 3
+                    && revived.getData(HideoutAttachments.PLAYER_HIDEOUT).getLevel("workbench") == 2
+                    && StashApi.countItem(revived, Items.EMERALD) == 12, "profile survives death");
+        } finally {
+            disconnect(revived);
+        }
+        test.succeed();
     }
 
     @GameTest(template = "empty", batch = "raid_logout")
