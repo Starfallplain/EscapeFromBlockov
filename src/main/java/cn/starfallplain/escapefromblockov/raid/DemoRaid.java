@@ -84,6 +84,7 @@ final class DemoRaid {
         if (player.serverLevel() != level) {
             players.remove(player.getUUID());
             RaidReturn.forget(player);
+            RaidLedger.cancel(player);
             return false;
         }
         player.fallDistance = 0;

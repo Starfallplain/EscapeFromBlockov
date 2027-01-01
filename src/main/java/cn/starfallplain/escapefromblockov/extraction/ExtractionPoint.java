@@ -162,8 +162,10 @@ public final class ExtractionPoint {
     }
 
     public boolean spawnGroupAllows(Player player) {
-        return this.requiredSpawnGroup == null || this.requiredSpawnGroup.equals(
-                cn.starfallplain.escapefromblockov.raid.RaidLedger.spawnGroup((net.minecraft.server.level.ServerPlayer) player));
+        if (this.requiredSpawnGroup == null) return true;
+        if (!(player instanceof net.minecraft.server.level.ServerPlayer serverPlayer)) return false;
+        return this.requiredSpawnGroup.equals(
+                cn.starfallplain.escapefromblockov.raid.RaidLedger.spawnGroup(serverPlayer));
     }
 
     /** {@code true} when the global condition and the player allow-list both permit the player. */

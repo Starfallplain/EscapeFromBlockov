@@ -112,6 +112,22 @@ public final class SettlementTests {
         test.succeed();
     }
 
+    @GameTest(template = "empty", batch = "settlement")
+    public static void practiceLeaveKeepsCarriedItems(GameTestHelper test) {
+        FakePlayer player = player(test, "practice");
+        UUID raidId = UUID.randomUUID();
+        player.getInventory().setItem(0, new ItemStack(Items.EMERALD, 2));
+        RaidLedger.begin(player, raidId, 10, false, "default", 0L);
+        RaidLedger.Settlement settlement = RaidLedger.settle(
+                player, raidId, RaidLedger.Outcome.LEAVE, false, 12);
+        test.assertTrue(settlement.receipt().outcome() == RaidLedger.Outcome.LEAVE
+                        && !settlement.receipt().formal()
+                        && player.getInventory().countItem(Items.EMERALD) == 2
+                        && PendingDeliveryApi.count(player) == 0,
+                "practice leave keeps carried items and does not queue or duplicate them");
+        test.succeed();
+    }
+
     private static FakePlayer player(GameTestHelper test, String name) {
         return new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), name));
     }

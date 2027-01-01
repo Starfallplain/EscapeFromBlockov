@@ -93,6 +93,15 @@ public final class RaidLedger {
         return persisted(player).getCompound(ACTIVE).getInt("kills");
     }
 
+    /** Clears an aborted entry before the player was actually moved into the raid. */
+    public static void cancel(ServerPlayer player) {
+        CompoundTag persisted = persisted(player);
+        CompoundTag active = persisted.getCompound(ACTIVE);
+        if (active.isEmpty()) return;
+        clearRaidTags(player);
+        persisted.remove(ACTIVE);
+    }
+
     public static void addKill(ServerPlayer player, UUID raidId) {
         CompoundTag active = persisted(player).getCompound(ACTIVE);
         if (active.isEmpty() || !active.getString("raid").equals(String.valueOf(raidId))) return;
@@ -165,9 +174,13 @@ public final class RaidLedger {
                     addManifest(missingManifest, stack);
                 }
             }
-            removeNonProtected(player);
             if (formal || outcome == Outcome.DEATH) {
+                removeNonProtected(player);
                 clearRaidTagsInPlace(player);
+            } else {
+                // Practice timeout/leave/disconnect keeps the carried loadout; only formal runs
+                // apply missing/lost penalties.
+                clearRaidTags(player);
             }
         }
 
