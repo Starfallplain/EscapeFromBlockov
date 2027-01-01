@@ -60,6 +60,8 @@ final class DemoRaid {
             this.gate.oneShot(true);
             ExtractionManager.get(level).register(this.gate);
         }
+        RaidGuardManager.spawnForRaid(level, raidId, DemoYard.GUARD_HOME,
+                DemoYard.GUARD_PATROL_A, DemoYard.GUARD_PATROL_B);
     }
 
     boolean contains(ServerPlayer player) {

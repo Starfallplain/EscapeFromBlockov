@@ -129,6 +129,9 @@ public class Config {
     public static final ModConfigSpec.IntValue LOOT_RARE_WEIGHT = BUILDER
             .comment("Relative weight of the rare loot tier.")
             .defineInRange("loot.rareWeight", 10, 0, 10000);
+    public static final ModConfigSpec.IntValue RAID_GUARD_LIMIT = BUILDER
+            .comment("Maximum number of raid guards spawned in one temporary raid dimension.")
+            .defineInRange("raid.guardLimit", 1, 1, 8);
     // ---------------------------------------------------------------- 视角灵敏度
     public static final ModConfigSpec.DoubleValue FREE_LOOK_SENSITIVITY = BUILDER
             .comment("Free-look camera sensitivity multiplier relative to vanilla mouse speed (1.0 = vanilla).")

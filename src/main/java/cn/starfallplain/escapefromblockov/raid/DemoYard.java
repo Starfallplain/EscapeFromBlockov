@@ -10,6 +10,9 @@ import net.minecraft.world.level.block.Blocks;
 final class DemoYard {
     static final BlockPos ENTRY = new BlockPos(15, 80, 5);
     static final BlockPos EXIT = new BlockPos(15, 80, 40);
+    static final BlockPos GUARD_HOME = new BlockPos(22, 80, 24);
+    static final BlockPos GUARD_PATROL_A = new BlockPos(8, 80, 24);
+    static final BlockPos GUARD_PATROL_B = new BlockPos(22, 80, 24);
     static final int RADIUS = 2;
 
     private final ServerLevel level;
@@ -19,6 +22,10 @@ final class DemoYard {
     }
 
     ExtractionPoint build() {
+        return build("south_gate");
+    }
+
+    ExtractionPoint build(String gateId) {
         box(0, 78, 0, 30, 78, 46, Blocks.BEDROCK);
         box(0, 79, 0, 30, 79, 46, Blocks.GRAY_CONCRETE);
         for (int x : new int[]{0, 30}) {
@@ -80,7 +87,7 @@ final class DemoYard {
         for (int x = 12; x <= 18; x++) {
             put(x, 84, 45, x % 2 == 0 ? Blocks.YELLOW_CONCRETE : Blocks.BLACK_CONCRETE);
         }
-        return new ExtractionPoint("south_gate", EXIT);
+        return new ExtractionPoint(gateId, EXIT);
     }
 
     private void container(int x, int y, int z, Block color) {
