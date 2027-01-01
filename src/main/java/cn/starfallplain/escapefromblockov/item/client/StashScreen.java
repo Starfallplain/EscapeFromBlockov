@@ -116,7 +116,8 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
     @Override
     protected void renderLabels(GuiGraphics g, int mx, int my) {
         int light = 0xFFE2E8EA;
-        g.drawString(font, title, 7, 6, light, false);
+        g.drawString(font, "整备仓库", 7, 6, light, false);
+        g.drawCenteredString(font, title, 77, 180, 0xFF9DD9CA);
         g.drawString(font, "₽ " + EconomyApi.getBalance(minecraft.player), 68, 6, 0xFF92E1C4, false);
         g.drawString(font, "Shift + 单击  快速存取", 155, 6, 0xFFBCD1D7, false);
         int used = 0;

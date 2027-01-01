@@ -100,6 +100,8 @@ public final class RaidTests {
                     "continuous extraction returns player to original position");
             test.assertTrue(first.getInventory().getItem(0).getCount() == 3, "extraction preserves inventory");
             test.assertTrue(!RaidReturn.pending(first) && !manager.leave(first), "return exactly once");
+            test.assertTrue(RaidReport.latest(first).startsWith("撤离") && RaidReport.latest(first).contains("3→3"),
+                    "report shows carried items before and after extraction");
             test.assertTrue(manager.list().getFirst().players() == 1, "teammate can stay");
             test.assertTrue(manager.leave(teammate), "leave works");
         });
@@ -173,6 +175,7 @@ public final class RaidTests {
         test.runAfterDelay(5, () -> {
             test.assertTrue(level.getServer().getLevel(key) == null, "logout disposes the last player's raid");
             var rejoined = connect(level, player.getGameProfile());
+            test.assertTrue(RaidReport.latest(rejoined).startsWith("断线"), "disconnect outcome is persistent");
             test.assertTrue(rejoined.level() == level && rejoined.position().distanceTo(origin) < 0.1
                     && !RaidReturn.pending(rejoined), "reconnect recovers saved return point");
             disconnect(rejoined);

@@ -3,6 +3,7 @@ package cn.starfallplain.escapefromblockov.warehouse;
 import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenu;
 import cn.starfallplain.escapefromblockov.item.inventory.TacticalInventoryMenus;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionSecurity;
+import cn.starfallplain.escapefromblockov.raid.RaidReport;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -32,7 +33,7 @@ public final class StashMenu extends TacticalInventoryMenu {
         int size = StashApi.getSlots(player);
         return player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new StashMenu(id, inventory, size),
-                Component.literal("整备仓库")), buf -> buf.writeVarInt(size)).isPresent();
+                Component.literal(RaidReport.latest(player))), buf -> buf.writeVarInt(size)).isPresent();
     }
 
     @Override
