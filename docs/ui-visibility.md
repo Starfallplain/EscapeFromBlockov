@@ -14,6 +14,7 @@
 | 战术装备页（塔科夫式装备/背包页） | `TacticalInventoryEvents` | 仅在活动会话中拦截原版 `InventoryScreen` 并以服务端菜单打开；其前景交互也要求活动会话。作为模态 Screen 打开时，常驻 HUD 图层不会绘制。 |
 | 医疗页 | `MedicalScreen` | 只由游戏内物品栏中的医疗物品交互打开，关闭后回到原物品栏 Screen；主菜单无法进入。 |
 | 调试菜单 | `DebugClientEvents` / `DebugMenuScreen` | 仅在活动会话中按 Alt+V 打开；聊天输入期间不抢占按键。它可覆盖游戏内暂停界面等当前 Screen，但不会在主菜单或连接界面打开；关闭时恢复父 Screen。 |
+| 对局管理 | `RaidAdminScreen` / `RaidNetwork` | 调试菜单的工具页进入。仅在当前界面请求和展示数据，服务端每次核验单机房主或 OP 权限，关闭后不保留跨服缓存。 |
 | 快捷操作按键 | `QuickActionClientEvents` | 活动会话中才转发到服务端，主菜单不发送网络请求。 |
 | 物品详情提示框 | `InspectEvents` | 仅在外层界面确实请求物品 Tooltip 时补充内容，不注册常驻图层。 |
 

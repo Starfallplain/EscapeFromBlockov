@@ -2,6 +2,8 @@
 
 逃离塔科夫风格的 Minecraft 模组（NeoForge 1.21.1）。
 
+单机房主或 OP 可按 **Alt+V → 工具 → 对局管理 → 新开演示**，沿箭头走到南门绿区停留 5 秒。详见 [货场撤离演示与多人命令](docs/raid-demo.md) 和 [地图以外的玩法 TODO](docs/gameplay-todo.md)。
+
 欢迎贡献模型、贴图、动画、代码和文档。只做美术也可以参与，项目成员会负责游戏内接入与验收。
 
 - **第一次用 GitHub 的美术**：[美术 GitHub 零基础协作指南](CONTRIBUTING_ART_GITHUB.md)（Fork、分支、Blockbench 插件安装、PR）
