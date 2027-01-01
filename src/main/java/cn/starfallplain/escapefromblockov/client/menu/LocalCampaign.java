@@ -3,6 +3,9 @@ package cn.starfallplain.escapefromblockov.client.menu;
 import cn.starfallplain.escapefromblockov.EscapeFromBlockov;
 import cn.starfallplain.escapefromblockov.mixin.IntegratedServerAccessor;
 import cn.starfallplain.escapefromblockov.mixin.ServerConnectionAccessor;
+import cn.starfallplain.escapefromblockov.shortcut.QuickActionRequest;
+import cn.starfallplain.escapefromblockov.shortcut.QuickActionType;
+import cn.starfallplain.escapefromblockov.ui.ClientUiContext;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -11,8 +14,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
@@ -25,7 +26,9 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.loading.FMLEnvironment;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 
 /** The save is the profile boundary. A temporary listener must never imply a temporary character. */
@@ -36,6 +39,7 @@ public enum LocalCampaign {
 
     final String folder;
     private final String name;
+    private static boolean awaitingLobby;
 
     LocalCampaign(String folder, String name) {
         this.folder = folder;
@@ -88,14 +92,31 @@ public enum LocalCampaign {
         }
     }
 
-    @SubscribeEvent
-    public static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)
-                || !(player.server instanceof IntegratedServer server)) return;
+    public static String label(Minecraft mc) {
+        IntegratedServer server = mc.getSingleplayerServer();
+        if (server == null) return "多人服务器";
         LocalCampaign mode = identify(server);
-        if (mode == null) return;
-        String label = mode == PVE ? "PvE" : server.isPublished()
-                ? "PvP  ·  127.0.0.1:" + server.getPort() : "PvP 调试端口未开启";
-        player.displayClientMessage(Component.literal(label + "    K 整备仓库    B 战术装备"), true);
+        if (mode == null) return "本地世界";
+        if (mode == PVE) return "PvE   /   本地行动";
+        return server.isPublished() ? "PvP   /   127.0.0.1:" + server.getPort() : "PvP 调试端口未开启";
+    }
+
+    @SubscribeEvent
+    public static void login(ClientPlayerNetworkEvent.LoggingIn event) {
+        IntegratedServer server = Minecraft.getInstance().getSingleplayerServer();
+        awaitingLobby = server != null && identify(server) != null;
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        awaitingLobby = false;
+    }
+
+    @SubscribeEvent
+    public static void ready(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!awaitingLobby || !ClientUiContext.isUnobstructedGameplay(mc) || mc.getOverlay() != null) return;
+        awaitingLobby = false;
+        PacketDistributor.sendToServer(new QuickActionRequest(QuickActionType.OPEN_STASH.id()));
     }
 }

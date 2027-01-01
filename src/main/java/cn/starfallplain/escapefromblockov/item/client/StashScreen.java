@@ -2,6 +2,7 @@ package cn.starfallplain.escapefromblockov.item.client;
 
 import cn.starfallplain.escapefromblockov.economy.EconomyApi;
 import cn.starfallplain.escapefromblockov.client.shortcut.QuickActionKeybinds;
+import cn.starfallplain.escapefromblockov.client.menu.LocalCampaign;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionRequest;
 import cn.starfallplain.escapefromblockov.shortcut.QuickActionType;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -119,7 +120,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         g.drawString(font, "整备仓库", 7, 6, light, false);
         g.drawCenteredString(font, title, 77, 180, 0xFF9DD9CA);
         g.drawString(font, "₽ " + EconomyApi.getBalance(minecraft.player), 68, 6, 0xFF92E1C4, false);
-        g.drawString(font, "Shift + 单击  快速存取", 155, 6, 0xFFBCD1D7, false);
+        g.drawString(font, LocalCampaign.label(minecraft), 155, 6, 0xFFBCD1D7, false);
         int used = 0;
         for (int i = StashMenu.START; i < menu.slots.size(); i++) if (menu.getSlot(i).hasItem()) used++;
         g.drawString(font, "仓库    " + used + " / " + stashSize(), 7, 29, light, false);
@@ -134,7 +135,7 @@ public final class StashScreen extends AbstractContainerScreen<StashMenu> {
         if (capacity == 0) g.drawCenteredString(font, "按 B 打开战术装备页", 233, 65, 0xFFACC0CB);
         g.drawString(font, label + "  " + capacity + " 格" + (capacity > BAG_PAGE ? "   第 " + (bagPage + 1) + " 页" : ""),
                 154, 102, 0xFF92E1C4, false);
-        g.drawString(font, "随身物品", 154, 116, light, false);
+        g.drawString(font, "随身物品    Shift + 单击存取", 154, 116, light, false);
     }
 
     @Override
