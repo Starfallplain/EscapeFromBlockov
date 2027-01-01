@@ -64,6 +64,14 @@ public final class RaidManager {
     }
 
     StartResult start(Collection<ServerPlayer> players) {
+        return start(players, false, "default");
+    }
+
+    StartResult startFormal(Collection<ServerPlayer> players) {
+        return start(players, true, "default");
+    }
+
+    private StartResult start(Collection<ServerPlayer> players, boolean formal, String spawnGroup) {
         if (players.isEmpty()) return new StartResult(0, "请选择至少一名玩家");
         Set<UUID> unique = new HashSet<>();
         for (ServerPlayer player : players) {
@@ -77,7 +85,7 @@ public final class RaidManager {
                 ResourceLocation.fromNamespaceAndPath(EscapeFromBlockov.MODID, "raid/" + UUID.randomUUID()));
         DemoRaid raid = null;
         try {
-            raid = new DemoRaid(nextId++, DimensionApi.createVoid(server, key));
+            raid = new DemoRaid(nextId++, formal, spawnGroup, DimensionApi.createVoid(server, key));
             matches.put(raid.id, raid);
             for (ServerPlayer player : players) {
                 if (!raid.enter(player)) {
@@ -92,6 +100,21 @@ public final class RaidManager {
             else if (DimensionApi.managedKeys().contains(key)) pendingRemoval.add(key);
             return new StartResult(0, "演示创建失败，请查看服务端日志");
         }
+    }
+
+    public static UUID activeRaid(ServerPlayer player) {
+        return RaidLedger.activeRaid(player);
+    }
+
+    public static int aliveParticipants(ServerPlayer player) {
+        RaidManager manager = INSTANCES.get(player.server);
+        if (manager == null) return 0;
+        for (DemoRaid raid : manager.matches.values()) {
+            if (raid.contains(player)) {
+                return (int) raid.level.players().stream().filter(ServerPlayer::isAlive).count();
+            }
+        }
+        return 0;
     }
 
     boolean leave(ServerPlayer player) {
